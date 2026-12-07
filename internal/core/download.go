@@ -199,17 +199,49 @@ func releaseFor(client *http.Client, tag string) (string, string, bool) {
 	return v, u, err == nil
 }
 
-// matchingAsset finds the asset for <os>-<arch> and prefers the non-compressed
-// zip. mihomo names assets like "mihomo-windows-amd64-v1.19.4.zip".
+// matchingAsset finds the asset for <os>-<arch> and prefers the standard
+// (non-"compatible") zip. mihomo names assets like
+// "mihomo-windows-amd64-v1.19.4.zip" and also publishes variants such as
+// "mihomo-windows-amd64-compatible-v1.19.4.zip"; taking the first substring
+// match could silently install the compatible build depending on the order
+// GitHub returns assets in, so candidates are scored instead.
 func matchingAsset(r release) (string, string, error) {
 	osPart, archPart, _ := ostuple()
 	needle := osPart + "-" + archPart
+	bestScore := -1
+	bestURL := ""
 	for _, a := range r.Assets {
-		if strings.Contains(a.Name, needle) && strings.HasSuffix(a.Name, ".zip") {
-			return r.TagName, a.BrowserDownloadURL, nil
+		name := strings.ToLower(a.Name)
+		if !strings.Contains(name, needle) || !strings.HasSuffix(name, ".zip") {
+			continue
+		}
+		score := 0
+		if strings.HasPrefix(name, "mihomo-"+needle+"-") {
+			score += 2
+		}
+		if !strings.Contains(name, "compatible") {
+			score++
+		}
+		if score > bestScore {
+			bestScore = score
+			bestURL = a.BrowserDownloadURL
 		}
 	}
-	return "", "", fmt.Errorf("core: no %s asset in release %s", needle, r.TagName)
+	if bestURL != "" {
+		return r.TagName, bestURL, nil
+	}
+	return "", "", fmt.Errorf("core: no %s asset in release %s (assets: %s)", needle, r.TagName, assetNames(r))
+}
+
+func assetNames(r release) string {
+	names := make([]string, 0, len(r.Assets))
+	for _, a := range r.Assets {
+		names = append(names, a.Name)
+	}
+	if len(names) == 0 {
+		return "none"
+	}
+	return strings.Join(names, ", ")
 }
 
 // unpackArchive writes each file atomically. The old O_TRUNC write straight to
