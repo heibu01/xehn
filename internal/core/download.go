@@ -3,6 +3,8 @@ package core
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -74,6 +76,8 @@ type release struct {
 	Assets  []struct {
 		Name               string `json:"name"`
 		BrowserDownloadURL string `json:"browser_download_url"`
+		// Digest is GitHub's "sha256:<hex>" for the asset, when published.
+		Digest string `json:"digest"`
 	} `json:"assets"`
 }
 
@@ -94,6 +98,12 @@ func EnsureBinary(workDir, localPath string) (string, error) {
 		}
 		return "", fmt.Errorf("core: %s is not an executable mihomo binary", localPath)
 	}
+	// An existing but unusable core (truncated, quarantined, an HTML error
+	// page saved as an exe) must not block recovery. Move it aside instead of
+	// deleting it, so the user can still inspect or restore it.
+	if _, err := os.Stat(candidate); err == nil {
+		quarantine(candidate)
+	}
 	// No local core: download a release.
 	if err := downloadRelease(workDir); err != nil {
 		return "", fmt.Errorf("core: no mihomo binary and download failed: %w", err)
@@ -105,9 +115,37 @@ func EnsureBinary(workDir, localPath string) (string, error) {
 	// refuses to execute (Smart App Control, quarantine, an execution policy).
 	// Prove the child actually runs before the UI claims the core is ready.
 	if _, err := BinaryVersion(candidate); err != nil {
+		quarantine(candidate)
 		return "", fmt.Errorf("core: downloaded binary cannot be executed (check antivirus / Smart App Control): %w", err)
 	}
 	return candidate, nil
+}
+
+// quarantine renames an unusable core aside with a timestamp. Best effort:
+// recovery should continue even if the rename fails.
+func quarantine(path string) {
+	dst := path + ".bad-" + time.Now().Format("20060102-150405")
+	_ = os.Rename(path, dst)
+}
+
+// verifyDigest checks data against a GitHub asset digest ("sha256:<hex>").
+// An empty digest means the release did not publish one; that is accepted for
+// compatibility, but a present digest must match exactly.
+func verifyDigest(data []byte, digest string) error {
+	digest = strings.TrimSpace(strings.ToLower(digest))
+	if digest == "" {
+		return nil
+	}
+	want, ok := strings.CutPrefix(digest, "sha256:")
+	if !ok {
+		return fmt.Errorf("core: unsupported asset digest %q", digest)
+	}
+	sum := sha256.Sum256(data)
+	got := hex.EncodeToString(sum[:])
+	if got != want {
+		return fmt.Errorf("core: downloaded archive checksum mismatch (want sha256:%s, got sha256:%s); refusing to install", want, got)
+	}
+	return nil
 }
 
 // isExecutable rejects the shapes a broken first run leaves behind: a 0-byte
@@ -138,7 +176,7 @@ func isExecutable(p string) bool {
 // and unpacks the archive that matches this host's OS+arch.
 func downloadRelease(workDir string) error {
 	client := httpClient(30 * time.Second)
-	_, assetURL, err := pickAsset(client)
+	_, assetURL, digest, err := pickAsset(client)
 	if err != nil {
 		return err
 	}
@@ -154,49 +192,52 @@ func downloadRelease(workDir string) error {
 	if err != nil {
 		return err
 	}
+	if err := verifyDigest(data, digest); err != nil {
+		return err
+	}
 	return unpackArchive(data, workDir)
 }
 
-func pickAsset(client *http.Client) (version, url string, err error) {
+func pickAsset(client *http.Client) (version, url, digest string, err error) {
 	tag := defaultVersion
 	if BundledCoreVersion != "" {
 		tag = BundledCoreVersion
 	}
-	if v, u, ok := releaseFor(client, tag); ok {
-		return v, u, nil
+	if v, u, d, ok := releaseFor(client, tag); ok {
+		return v, u, d, nil
 	}
 	// Fall back to listing latest when the pinned one 404s (e.g. removed).
 	req, _ := http.NewRequest(http.MethodGet, releasesAPI+"/latest", nil)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	defer resp.Body.Close()
 	var r release
 	if err := json.NewDecoder(resp.Body).Decode(&r); err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	return matchingAsset(r)
 }
 
-func releaseFor(client *http.Client, tag string) (string, string, bool) {
+func releaseFor(client *http.Client, tag string) (string, string, string, bool) {
 	req, _ := http.NewRequest(http.MethodGet, releasesAPI+"/tags/"+tag, nil)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", "", false
+		return "", "", "", false
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", "", false
+		return "", "", "", false
 	}
 	var r release
 	if err := json.NewDecoder(resp.Body).Decode(&r); err != nil {
-		return "", "", false
+		return "", "", "", false
 	}
-	v, u, err := matchingAsset(r)
-	return v, u, err == nil
+	v, u, d, err := matchingAsset(r)
+	return v, u, d, err == nil
 }
 
 // matchingAsset finds the asset for <os>-<arch> and prefers the standard
@@ -205,11 +246,12 @@ func releaseFor(client *http.Client, tag string) (string, string, bool) {
 // "mihomo-windows-amd64-compatible-v1.19.4.zip"; taking the first substring
 // match could silently install the compatible build depending on the order
 // GitHub returns assets in, so candidates are scored instead.
-func matchingAsset(r release) (string, string, error) {
+func matchingAsset(r release) (string, string, string, error) {
 	osPart, archPart, _ := ostuple()
 	needle := osPart + "-" + archPart
 	bestScore := -1
 	bestURL := ""
+	bestDigest := ""
 	for _, a := range r.Assets {
 		name := strings.ToLower(a.Name)
 		if !strings.Contains(name, needle) || !strings.HasSuffix(name, ".zip") {
@@ -225,12 +267,13 @@ func matchingAsset(r release) (string, string, error) {
 		if score > bestScore {
 			bestScore = score
 			bestURL = a.BrowserDownloadURL
+			bestDigest = a.Digest
 		}
 	}
 	if bestURL != "" {
-		return r.TagName, bestURL, nil
+		return r.TagName, bestURL, bestDigest, nil
 	}
-	return "", "", fmt.Errorf("core: no %s asset in release %s (assets: %s)", needle, r.TagName, assetNames(r))
+	return "", "", "", fmt.Errorf("core: no %s asset in release %s (assets: %s)", needle, r.TagName, assetNames(r))
 }
 
 func assetNames(r release) string {
@@ -253,6 +296,7 @@ func unpackArchive(data []byte, workDir string) error {
 	if err != nil {
 		return err
 	}
+	foundExe := false
 	for _, f := range zr.File {
 		name := filepath.Base(f.Name)
 		// Keep the exe plus the geodata mihomo needs for rule-based routing.
@@ -270,7 +314,10 @@ func unpackArchive(data []byte, workDir string) error {
 			rc.Close()
 			return err
 		}
-		_, copyErr := io.Copy(out, rc)
+		if name == ExeName() {
+			foundExe = true
+		}
+		_, copyErr := io.Copy(out, io.LimitReader(rc, 512<<20))
 		if copyErr == nil {
 			copyErr = out.Sync()
 		}
@@ -284,6 +331,9 @@ func unpackArchive(data []byte, workDir string) error {
 			_ = os.Remove(tmp)
 			return err
 		}
+	}
+	if !foundExe {
+		return fmt.Errorf("core: downloaded archive does not contain %s", ExeName())
 	}
 	return nil
 }

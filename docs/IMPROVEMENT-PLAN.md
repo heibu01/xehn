@@ -10,9 +10,12 @@ this fork unless explicitly proposed upstream later.
       long-running repaint regression check if it is not.
 - [x] Prefer the standard mihomo core asset over the `-compatible` build when
       downloading a core, and list available assets when none match.
-- [ ] Add checksum verification for downloaded core binaries.
-- [ ] Improve recovery when the core is missing, quarantined by antivirus or
-      crashes during capability probing.
+- [x] Verify the GitHub-published SHA-256 digest of downloaded core
+      archives when present, and reject archives without the core exe.
+- [x] Quarantine an unusable or non-executable core aside (`.bad-<time>`)
+      instead of letting it block re-download.
+- [ ] Further improve recovery when the core crashes during capability
+      probing.
 - [ ] Android: add a QUIC interception switch for bypass-mainland mode, or let
       custom rules exempt QUIC traffic.
 - [ ] Publish Windows and Android builds together in Releases with checksums
@@ -25,8 +28,10 @@ this fork unless explicitly proposed upstream later.
 
 ## P1: engineering
 
-- [x] Add GitHub Actions CI for formatting, `go vet`, tests and a Windows
-      build.
+- [ ] Add GitHub Actions CI for formatting, `go vet`, tests and a Windows
+      build. The workflow file is prepared locally, but the GitHub App
+      used for this fork cannot write `.github/workflows/` (403), so it
+      still needs to be added with workflows permission.
 - [x] Add issue templates, a pull request template, `CONTRIBUTING.md` and
       `SECURITY.md`.
 - [ ] Clarify the project licence and third-party GPL boundaries in a root
