@@ -31,9 +31,10 @@ this fork unless explicitly proposed upstream later.
 ## P1: engineering
 
 - [ ] Add GitHub Actions CI for formatting, `go vet`, tests and a Windows
-      build. The workflow file is prepared locally, but the GitHub App
-      used for this fork cannot write `.github/workflows/` (403), so it
-      still needs to be added with workflows permission.
+      build. The workflow file is prepared locally and all Go files are now
+      gofmt-clean, but the GitHub App used for this fork cannot write
+      `.github/workflows/` (403, verified repeatedly), so the file still
+      needs to be created by the repository owner in the GitHub web UI.
 - [x] Add issue templates, a pull request template, `CONTRIBUTING.md` and
       `SECURITY.md`.
 - [ ] Clarify the project licence and third-party GPL boundaries in a root
