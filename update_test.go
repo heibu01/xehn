@@ -3,6 +3,8 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"testing"
@@ -101,5 +103,20 @@ func TestApplyUpdateRollback(t *testing.T) {
 	}
 	if b, err := os.ReadFile(exe); err != nil || string(b) != "old" {
 		t.Fatalf("program was lost: %q err=%v", b, err)
+	}
+}
+
+func TestVerifyUpdateDigest(t *testing.T) {
+	data := []byte("update zip")
+	sum := sha256.Sum256(data)
+	good := "sha256:" + hex.EncodeToString(sum[:])
+	if err := verifyUpdateDigest(data, good); err != nil {
+		t.Fatalf("matching digest rejected: %v", err)
+	}
+	if err := verifyUpdateDigest(data, ""); err != nil {
+		t.Fatalf("empty digest should be accepted: %v", err)
+	}
+	if err := verifyUpdateDigest(data, "sha256:0000"); err == nil {
+		t.Fatal("mismatched digest should be rejected")
 	}
 }

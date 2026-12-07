@@ -4,6 +4,8 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -28,6 +30,28 @@ type releaseAsset struct {
 	Name string `json:"name"`
 	URL  string `json:"browser_download_url"`
 	Size int64  `json:"size"`
+	// Digest is GitHub's "sha256:<hex>" for the asset, when published.
+	Digest string `json:"digest"`
+}
+
+// verifyUpdateDigest checks the downloaded archive against the digest
+// GitHub published for it. Self-update replaces the running program, so a
+// tampered or truncated archive must never reach the swap. An empty digest
+// (older releases) is accepted for compatibility.
+func verifyUpdateDigest(data []byte, digest string) error {
+	digest = strings.TrimSpace(strings.ToLower(digest))
+	if digest == "" {
+		return nil
+	}
+	want, ok := strings.CutPrefix(digest, "sha256:")
+	if !ok {
+		return fmt.Errorf("更新包校验方式不支持：%s", digest)
+	}
+	sum := sha256.Sum256(data)
+	if got := hex.EncodeToString(sum[:]); got != want {
+		return fmt.Errorf("更新包校验失败（SHA-256 不匹配），已拒绝安装")
+	}
+	return nil
 }
 
 type releaseInfo struct {
@@ -105,6 +129,9 @@ func downloadUpdate(ctx context.Context, rel *releaseInfo, logf func(string)) (s
 	logf(fmt.Sprintf("下载 %s（%.1f MB）…", asset.Name, float64(asset.Size)/(1<<20)))
 	data, err := fetchUpdateZip(ctx, asset.URL)
 	if err != nil {
+		return "", err
+	}
+	if err := verifyUpdateDigest(data, asset.Digest); err != nil {
 		return "", err
 	}
 	logf(fmt.Sprintf("下载完成（%.1f MB），校验中…", float64(len(data))/(1<<20)))

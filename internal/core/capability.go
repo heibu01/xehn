@@ -27,6 +27,13 @@ func BinaryVersion(bin string) (string, error) {
 		if ctx.Err() == context.DeadlineExceeded {
 			return "", fmt.Errorf("core: %s -v timed out (blocked by security software?): %w", filepath.Base(bin), ctx.Err())
 		}
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			if code := uint32(ee.ExitCode()); code >= 0xC0000000 {
+				ce := &CrashError{Code: code}
+				return "", fmt.Errorf("%w：%s", ce, ce.Hint())
+			}
+		}
 		return "", fmt.Errorf("core: %s -v: %w", filepath.Base(bin), err)
 	}
 	if m := versionRe.FindSubmatch(out); m != nil {
