@@ -717,7 +717,7 @@ func FetchSubscription(ctx context.Context, rawURL string, timeout time.Duration
 	}
 	u, err := url.Parse(rawURL)
 	if err != nil {
-		return nil, fmt.Errorf("fetch subscription: bad url: %w", err)
+		return nil, fmt.Errorf("fetch subscription: bad url: %s", scrubURLs(err.Error()))
 	}
 	switch strings.ToLower(u.Scheme) {
 	case "http", "https":

@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestRedactURLDropsToken(t *testing.T) {
@@ -23,5 +25,15 @@ func TestScrubURLsInErrorText(t *testing.T) {
 	}
 	if !strings.Contains(got, "sub.example.com") || !strings.Contains(got, "i/o timeout") {
 		t.Fatalf("scrubbed message lost context: %s", got)
+	}
+}
+
+func TestFetchSubscriptionBadURLDoesNotLeakToken(t *testing.T) {
+	_, err := FetchSubscription(context.Background(), "https://exa mple.com/sub?token=SECRET123", time.Second)
+	if err == nil {
+		t.Fatal("expected parse error")
+	}
+	if strings.Contains(err.Error(), "SECRET123") {
+		t.Fatalf("error leaks subscription token: %v", err)
 	}
 }
