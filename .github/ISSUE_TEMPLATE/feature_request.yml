@@ -1,0 +1,27 @@
+name: Feature request / 功能建议
+description: Suggest an improvement. 提出改进建议。
+title: "[Feature] "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / 要解决的问题
+      description: What is hard or impossible today? 现在什么事情很难做或做不到？
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal / 建议方案
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform / 平台
+      options:
+        - Windows
+        - Android
+        - Both / 两者
+        - Other / 其他
