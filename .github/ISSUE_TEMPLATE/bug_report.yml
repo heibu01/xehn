@@ -1,0 +1,44 @@
+name: Bug report / 问题反馈
+description: Report a reproducible problem. 请反馈可复现的问题。
+title: "[Bug] "
+labels: [bug]
+body:
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform / 平台
+      options:
+        - Windows
+        - Android
+        - Other / 其他
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: xehn version / xehn 版本
+      placeholder: "例如 1.1.35 或 Android 0.2.114"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / 复现步骤
+      placeholder: |
+        1. 打开……
+        2. 点击……
+        3. 出现……
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected and actual behaviour / 期望与实际结果
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / 日志
+      description: Paste relevant logs. Remove subscription URLs, tokens, account IDs and other secrets first. 粘贴相关日志前请删除订阅地址、令牌、账号 ID 等敏感信息。
+      render: text
