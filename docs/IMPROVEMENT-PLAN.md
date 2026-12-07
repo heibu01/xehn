@@ -44,7 +44,8 @@ this fork unless explicitly proposed upstream later.
 ## P2: experience and maintenance
 
 - [ ] Reproduce and fix UI readability / DPI scaling reports.
-- [ ] Explain the Windows and Android branches and download locations at the
+- [x] Explain the Windows and Android branches and download locations at the
       top of the README.
 - [ ] Keep Android README version numbers in sync with releases.
-- [ ] Audit logs for subscription URLs, tokens and account material.
+- [x] Scrub subscription URLs (including tokens) from fetch errors before
+      they reach the GUI log; continue auditing other log paths.

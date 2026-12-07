@@ -10,6 +10,21 @@ with an embedded Clash (mihomo) core for actual traffic routing.
 `xehn.exe`. The package carries no account: the first connect registers
 a fresh WARP device for that machine.
 
+## Which branch is which
+
+This repository holds two largely separate clients. Pick by platform:
+
+| platform | branch | what you get |
+|----------|--------|--------------|
+| Windows | `main` (this branch) | Portable ZIP from Releases; unzip and run `xehn.exe` |
+| Android | `xehn-android` | Kotlin/Compose app with a Go engine; see that branch's README for build and install notes |
+
+Issues and fixes are platform-specific: please say which platform and
+version you are on. This fork (`heibu01/xehn`) tracks stability, security
+and maintenance improvements on top of upstream
+[`hezhanleiok/xehn`](https://github.com/hezhanleiok/xehn); see
+`docs/IMPROVEMENT-PLAN.md` for what has changed here.
+
 ## What it does
 
 | capability                          | status |

@@ -825,12 +825,14 @@ func fetchSubscriptionOnce(ctx context.Context, client *http.Client, rawURL stri
 	defer cancel()
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, rawURL, nil)
 	if err != nil {
-		return nil, false, fmt.Errorf("fetch subscription: %w", err)
+		// Do not wrap the raw error: it embeds the subscription URL,
+		// including its token, and this message reaches the GUI log.
+		return nil, false, fmt.Errorf("fetch subscription: %s", scrubURLs(err.Error()))
 	}
 	req.Header.Set("User-Agent", "warp-client/1.0 (+subscription)")
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, true, fmt.Errorf("fetch subscription: %w", err)
+		return nil, true, fmt.Errorf("fetch subscription: %s", scrubURLs(err.Error()))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
