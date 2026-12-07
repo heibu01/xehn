@@ -70,7 +70,7 @@ func trimLogFile(path string) {
 	if i := bytes.IndexByte(tail, '\n'); i >= 0 && i+1 < len(tail) {
 		tail = tail[i+1:]
 	}
-	if err := os.WriteFile(path, tail, 0o644); err != nil {
+	if err := os.WriteFile(path, tail, 0o600); err != nil {
 		return
 	}
 }
@@ -88,7 +88,7 @@ func redirectLogs() {
 	}
 	logPath := filepath.Join(home, "xehn.log")
 	trimLogFile(logPath)
-	f, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	f, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return
 	}
