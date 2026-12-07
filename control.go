@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -31,6 +32,11 @@ const (
 	controlStateName  = "control-state.json"
 	controlTimeout    = 8 * time.Second
 	controlCheckEvery = 15 * time.Minute
+	// The stop list is a tiny hand-edited JSON document. Cap the body so a
+	// compromised or misconfigured endpoint cannot make the client buffer an
+	// unbounded response, and cap the user-visible message for the same reason.
+	maxControlListBytes  = 64 << 10
+	maxControlMessageLen = 500
 
 	controlCodeLen  = 16
 	controlCodeStep = 4
@@ -214,7 +220,8 @@ func fetchControlListURL(ctx context.Context, url string) (*controlList, error) 
 		return nil, fmt.Errorf("control list: HTTP %d", resp.StatusCode)
 	}
 	var list controlList
-	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil {
+	dec := json.NewDecoder(io.LimitReader(resp.Body, maxControlListBytes))
+	if err := dec.Decode(&list); err != nil {
 		return nil, fmt.Errorf("control list: %w", err)
 	}
 	return &list, nil
@@ -223,7 +230,28 @@ func fetchControlListURL(ctx context.Context, url string) (*controlList, error) 
 // evaluateControl fetches the list and turns it into this install's verdict.
 // The returned state is always safe to store: when the fetch fails it carries
 // the previous verdict forward and only clears Reached.
+// remoteControlDisabled reports whether the user has opted out of the remote
+// stop list for this install. A proxy client handles sensitive traffic, so
+// the person running it must be able to turn this channel off explicitly
+// instead of having to block GitHub or patch the binary.
+func remoteControlDisabled() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("XEHN_DISABLE_REMOTE_CONTROL"))) {
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
+	}
+}
+
 func evaluateControl(ctx context.Context, code string, prev controlState) controlState {
+	if remoteControlDisabled() {
+		return controlState{
+			Code:      normalizeControlCode(code),
+			Stopped:   false,
+			CheckedAt: time.Now(),
+			Reached:   false,
+		}
+	}
 	list, err := fetchControlList(ctx)
 	if err != nil {
 		out := prev
@@ -247,6 +275,9 @@ func applyControlList(list *controlList, code string, prev controlState, now tim
 	out.Message = ""
 	if out.Stopped {
 		out.Message = strings.TrimSpace(list.Message)
+		if runes := []rune(out.Message); len(runes) > maxControlMessageLen {
+			out.Message = string(runes[:maxControlMessageLen])
+		}
 		if out.Message == "" {
 			out.Message = defaultStopMessage
 		}
