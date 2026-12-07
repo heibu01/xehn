@@ -69,6 +69,17 @@ func versionWithBuild() string {
 	return v + " · " + buildStamp
 }
 
+// shortVersion is what the header and the about card call this build. A local,
+// untagged build reports "dev", which would otherwise render as "vdev".
+// It lives here, not in a Windows GUI file, because cross-platform code
+// (vpngate.go, versionWithBuild) calls it on every OS.
+func shortVersion() string {
+	if v := resolveVersion(); v != "dev" {
+		return "v" + v
+	}
+	return tr("开发版")
+}
+
 func resolveVersion() string {
 	if version != "dev" {
 		return version

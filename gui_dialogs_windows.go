@@ -537,12 +537,3 @@ func orEmpty(s, fallback string) string {
 	}
 	return s
 }
-
-// shortVersion is what the header and the about card call this build. A local,
-// untagged build reports "dev", which would otherwise render as "vdev".
-func shortVersion() string {
-	if v := resolveVersion(); v != "dev" {
-		return "v" + v
-	}
-	return tr("开发版")
-}

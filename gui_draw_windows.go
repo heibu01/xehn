@@ -4,7 +4,6 @@ package main
 
 import (
 	"math"
-	"strconv"
 
 	"github.com/lxn/walk"
 )
@@ -996,5 +995,3 @@ func (u *natUI) flagChip(c *walk.Canvas, x, y, w, h float64, cc string) {
 	u.fillRound(c, th.input, u.r(x, y, w, h), 7)
 	u.drawFlag(c, x+2, y+2, w-4, h-4, cc)
 }
-
-func itoa(v int64) string { return strconv.FormatInt(v, 10) }
