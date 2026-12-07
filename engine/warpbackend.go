@@ -61,6 +61,8 @@ type warpBackend struct {
 	rules      *warp.RuleSet
 	rulePolicy string
 	ruleText   string
+	// allowQUIC 见 subout.Options.AllowQUIC；连接前由 Kotlin 下发。
+	allowQUIC bool
 	// OpenVPN 出口（VPN Gate）的候选节点 ID 列表（按尝试顺序）。
 	// 空 = 未选择该出口。与 psiphonConfig 一样只在连接前由 Kotlin 下发。
 	//
@@ -292,7 +294,7 @@ func (b *warpBackend) RefreshVPNGateNodes(ctx context.Context, subMode bool, rep
 
 	fetch := func() ([]warp.VPNGateNode, error) {
 		return warp.FetchVPNGate(ctx, warp.VPNGateFetchOptions{
-			UnderlayProto:    "awg",
+			UnderlayProto:      "awg",
 			UnderlayPrefer:     b.preferEndpoint("awg"),
 			UnderlayPreferList: b.loadVerified("awg", 8),
 			UnderlayOnVerified: func(endpoint string, bps int64) {
@@ -512,11 +514,11 @@ func (b *warpBackend) connectOpenVPN(
 		tried++
 		report(fmt.Sprintf("尝试 OpenVPN 节点 %s（第 %d/%d 个）", id, tried, min(len(ids), openvpnMaxTries)))
 		sess, err := warp.DialOpenVPN(ctx, warp.OpenVPNOptions{
-			Config:           cfg,
-			Label:            id,
-			UnderlayProto:    req.Proto,
-			UnderlayEndpoint: req.Endpoint,
-			UnderlayPrefer:   prefer,
+			Config:             cfg,
+			Label:              id,
+			UnderlayProto:      req.Proto,
+			UnderlayEndpoint:   req.Endpoint,
+			UnderlayPrefer:     prefer,
 			UnderlayPreferList: preferList,
 			UnderlayOnVerified: func(endpoint string, bps int64) {
 				b.rememberVerified(req.Proto, endpoint, bps)
@@ -843,8 +845,8 @@ func (b *warpBackend) TestOpenVPNNodes(
 	} else {
 		report(fmt.Sprintf("准备测 %d 个节点的真实握手（先建一条 WARP 上游，随后复用）…", len(order)))
 		under, err = warp.OpenUnderlayWithFallback(ctx, warp.OpenVPNOptions{
-			UnderlayProto:    proto,
-			UnderlayPrefer:   b.preferEndpoint(proto),
+			UnderlayProto:      proto,
+			UnderlayPrefer:     b.preferEndpoint(proto),
 			UnderlayPreferList: b.loadVerified(proto, 8),
 			UnderlayOnVerified: func(endpoint string, bps int64) {
 				b.rememberVerified(proto, endpoint, bps)
@@ -1744,6 +1746,13 @@ func (b *warpBackend) SetSocksListen(addr string) {
 //
 // policy：global / bypass-cn / blacklist；text 每行一条 `direct|proxy,域名或CIDR`。
 // 返回解析时跳过的行数（写错的行不能静默丢弃，由调用方写进日志）。
+// SetAllowQUIC 设置是否放行 UDP/QUIC（关闭 UDP 拒绝兜底规则）。
+func (b *warpBackend) SetAllowQUIC(allow bool) {
+	b.mu.Lock()
+	b.allowQUIC = allow
+	b.mu.Unlock()
+}
+
 func (b *warpBackend) SetRules(policy, text string) int {
 	cidrs, _ := b.loadCNRoutes()
 	rs, skipped := warp.NewRuleSetWithCIDRs(policy, text, cidrs)
@@ -2235,14 +2244,14 @@ func (b *warpBackend) connectPsiphon(
 	}
 
 	sess, err := warp.DialPsiphon(ctx, warp.PsiphonOptions{
-		ClientConfigJSON: clientConfig,
-		DNS:              dns,
-		EgressRegion:     region,
-		DataDir:          filepath.Join(b.workDir, "psiphon"),
-		TunFD:            tunFD,
-		UnderlayProto:    req.Proto,
-		UnderlayEndpoint: req.Endpoint,
-		UnderlayPrefer:   b.preferEndpoint(req.Proto),
+		ClientConfigJSON:   clientConfig,
+		DNS:                dns,
+		EgressRegion:       region,
+		DataDir:            filepath.Join(b.workDir, "psiphon"),
+		TunFD:              tunFD,
+		UnderlayProto:      req.Proto,
+		UnderlayEndpoint:   req.Endpoint,
+		UnderlayPrefer:     b.preferEndpoint(req.Proto),
 		UnderlayPreferList: b.loadVerified(req.Proto, 8),
 		UnderlayOnVerified: func(endpoint string, bps int64) {
 			b.rememberVerified(req.Proto, endpoint, bps)
@@ -2541,6 +2550,7 @@ func (b *warpBackend) StartSubMode(
 	b.mu.Lock()
 	rulePolicy := b.rulePolicy
 	ruleText := b.ruleText
+	allowQUIC := b.allowQUIC
 	b.mu.Unlock()
 	var cnCIDRs []string
 	var cnDomains []string
@@ -2574,6 +2584,7 @@ func (b *warpBackend) StartSubMode(
 		Egress:            egressSpec,
 		RulePolicy:        rulePolicy,
 		RuleText:          ruleText,
+		AllowQUIC:         allowQUIC,
 		CNCIDRs:           cnCIDRs,
 		CNDomains:         cnDomains,
 		UnderlaySocksPort: underlaySocksPort,
@@ -4483,8 +4494,8 @@ func (b *warpBackend) Connect(ctx context.Context, req Request, report func(stri
 		// 于是取「第一个握手成功」的。KnownBps 让上一轮量到的速度能复用，
 		// SpeedTries=2 让本次能真比两个端点。
 		KnownBps: b.loadVerifiedBps(req.Proto, 8),
-		IPv6:   req.IPv6,
-		Sample: 2, // 14 个 /24 × 2 = 28 个候选
+		IPv6:     req.IPv6,
+		Sample:   2, // 14 个 /24 × 2 = 28 个候选
 		// 单次尝试短一点，才能在被墙的端口上快速换下一个；具体值来自设置。
 		HandshakeTimeout: handshake,
 		VerifyTimeout:    8 * time.Second,

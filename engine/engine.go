@@ -1291,6 +1291,15 @@ func (e *Engine) CNRoutesInfoJSON() string {
 // policy 取 global / bypass-cn / blacklist；text 每行一条，格式见
 // warp.NewRuleSet（`direct,example.com` / `proxy,1.2.3.0/24`）。
 // 解析失败的行会被跳过并在这里写一行日志 —— 规则写错不能静默。
+// SetAllowQUIC 放行 UDP/QUIC：关闭订阅模式下「出口不支持 UDP 就拒绝
+// 全部 UDP」的兜底规则。有些应用被拒 QUIC 后不回落 TCP（实测 X 显示
+// 无连接），用户可在设置里打开。重新连接后生效。
+func (e *Engine) SetAllowQUIC(allow bool) {
+	if wb := e.warpBackendOf(); wb != nil {
+		wb.SetAllowQUIC(allow)
+	}
+}
+
 func (e *Engine) SetRules(policy, text string) {
 	wb := e.warpBackendOf()
 	if wb == nil {

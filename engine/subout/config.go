@@ -76,8 +76,12 @@ type Options struct {
 	// RulePolicy / RuleText / CNCIDRs / CNDomains 让订阅模式也真正执行分流规则。
 	RulePolicy string
 	RuleText   string
-	CNCIDRs    []string
-	CNDomains  []string
+	// AllowQUIC 关闭「出口不支持 UDP 时拒绝全部 UDP」的兜底规则。
+	// 默认 false：QUIC 被拒后浏览器会快速回落 TCP；但有些应用（实测 X）
+	// 不回落、直接显示无连接，用户需要能自己放行 UDP/QUIC。
+	AllowQUIC bool
+	CNCIDRs   []string
+	CNDomains []string
 	// UnderlaySocksPort > 0 时额外开一个只走订阅前置组的 socks-port（给赛风子进程用），
 	// 并通过 IN-PORT 规则把它的流量直接钉进订阅节点组，彻底与出口组/分流规则隔离。
 	UnderlaySocksPort int
@@ -716,8 +720,9 @@ var cnBootstrapDNS = []string{"223.5.5.5", "119.29.29.29"}
 // 所以日志上「已开始转发」和「全部超时」能同时成立。
 //
 // 修法有两条，必须成对：
-//   · dns-hijack 收窄到「只接应用发往 1.1.1.1/8.8.8.8 的查询」；
-//   · 内核自己的上游换成另外两个境外地址，避开这个劫持。
+//
+//	· dns-hijack 收窄到「只接应用发往 1.1.1.1/8.8.8.8 的查询」；
+//	· 内核自己的上游换成另外两个境外地址，避开这个劫持。
 var overseasResolverDNS = []string{
 	"8.8.4.4", // Google 备用
 	"9.9.9.9", // Quad9
@@ -855,7 +860,7 @@ func buildClashRules(o Options, group string) []string {
 				out = append(out, "IP-CIDR,"+p.Masked().String()+",DIRECT,no-resolve")
 			}
 		}
-		if o.TUNFD > 0 && !outboundSupportsUDP(o) {
+		if o.TUNFD > 0 && !o.AllowQUIC && !outboundSupportsUDP(o) {
 			out = append(out, "NETWORK,UDP,REJECT")
 		}
 		out = append(out, "MATCH,"+group)
@@ -868,7 +873,7 @@ func buildClashRules(o Options, group string) []string {
 			"MATCH,DIRECT",
 		)
 	default:
-		if o.TUNFD > 0 && !outboundSupportsUDP(o) {
+		if o.TUNFD > 0 && !o.AllowQUIC && !outboundSupportsUDP(o) {
 			out = append(out, "NETWORK,UDP,REJECT")
 		}
 		out = append(out, "MATCH,"+group)

@@ -805,6 +805,7 @@ class WarpVpnService : VpnService() {
         // 导致订阅模式始终拿不到 rulePolicy / ruleText）。
         e.setPsiphonRegion(s.exitRegion)
         e.setRules(s.rulePolicy, s.ruleText)
+        e.setAllowQUIC(s.allowQUIC)
 
         // 2.5) 订阅模式：tun 已经建好，交给内嵌 mihomo 接管，不再走 connectLoop。
         //

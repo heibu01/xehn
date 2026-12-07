@@ -110,6 +110,7 @@ object EngineBridge {
         // 已经建立的情况下仍有可用的解析器。
         val saved = SettingsStore.load(context)
         e.setRules(saved.rulePolicy, saved.ruleText)
+        e.setAllowQUIC(saved.allowQUIC)
         readAsset(context, "psiphon/client.config")?.let { cfg ->
             val dns = saved.dnsList().joinToString(",")
             e.setPsiphonConfig(cfg, dns)

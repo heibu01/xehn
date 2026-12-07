@@ -55,6 +55,12 @@ data class AppSettings(
      */
     val ruleText: String = "",
     /**
+     * 放行 UDP/QUIC（默认关）。订阅模式出口不支持 UDP 时，引擎默认拒绝
+     * 全部 UDP 让 QUIC 回落 TCP；有些应用不回落、直接无连接（如 X），
+     * 打开此项后不再拒绝。重新连接后生效。
+     */
+    val allowQUIC: Boolean = false,
+    /**
      * Psiphon 的落地地区："" = 自动（它自己挑），否则 ISO-3166-1 alpha-2 大写。
      *
      * 只在「Psiphon 出口」打开时有意义。切换后要**重新连接**才生效 ——
@@ -202,6 +208,7 @@ object SettingsStore {
             healthGuard = p.getBoolean("healthGuard", d.healthGuard),
             rulePolicy = p.getString("rulePolicy", d.rulePolicy) ?: d.rulePolicy,
             ruleText = p.getString("ruleText", d.ruleText) ?: d.ruleText,
+            allowQUIC = p.getBoolean("allowQUIC", d.allowQUIC),
             ipv6 = p.getBoolean("ipv6", d.ipv6),
             mtu = p.getInt("mtu", d.mtu),
             dns = p.getString("dns", d.dns) ?: d.dns,
@@ -244,6 +251,7 @@ object SettingsStore {
             putBoolean("healthGuard", s.healthGuard)
             putString("rulePolicy", s.rulePolicy)
             putString("ruleText", s.ruleText)
+            putBoolean("allowQUIC", s.allowQUIC)
             putBoolean("ipv6", s.ipv6)
             putInt("mtu", s.mtu)
             putString("dns", s.dns)

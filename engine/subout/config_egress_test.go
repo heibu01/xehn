@@ -245,8 +245,8 @@ func TestBuildConfigPsiphonSocksEgress(t *testing.T) {
 			{"name": "HK-1", "type": "vless", "server": "a.example", "port": 443, "uuid": "11111111-1111-1111-1111-111111111111"},
 			{"name": "JP-2", "type": "trojan", "server": "b.example", "port": 443, "password": "secret"},
 		},
-		Group:             "订阅出口",
-		RulePolicy:        "bypass-cn",
+		Group:      "订阅出口",
+		RulePolicy: "bypass-cn",
 		Egress: &EgressSpec{
 			Direct: true,
 			Proxy: map[string]any{
@@ -397,5 +397,25 @@ func TestBuildConfigSubOpenVPNWithBBRStack(t *testing.T) {
 	}
 	if _, err := config.Parse([]byte(text)); err != nil {
 		t.Fatalf("mihomo config.Parse 拒绝了带 BBR ip-stack 的 OpenVPN 配置: %v\n%s", err, text)
+	}
+}
+
+// TestBuildConfigAllowQUICSkipsUDPReject 确认用户放行 QUIC 后，即使出口
+// 不支持 UDP，也不再插入 NETWORK,UDP,REJECT（X 等不回落 TCP 的应用需要）。
+func TestBuildConfigAllowQUICSkipsUDPReject(t *testing.T) {
+	doc := parseEgress(t, Options{
+		TUNFD: 42, MixedPort: 17890, MTU: 1280,
+		Proxies: []map[string]any{
+			{"name": "TCP-Only", "type": "vless", "server": "a.example", "port": 443, "udp": false},
+		},
+		Group:      "订阅出口",
+		RulePolicy: "bypass-cn",
+		AllowQUIC:  true,
+	})
+	rawRules, _ := doc["rules"].([]any)
+	for _, r := range rawRules {
+		if r == "NETWORK,UDP,REJECT" {
+			t.Fatalf("AllowQUIC 时不应出现 NETWORK,UDP,REJECT: %v", rawRules)
+		}
 	}
 }

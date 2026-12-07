@@ -435,6 +435,17 @@ fun SettingsScreen(
                     },
                 )
                 RowDivider()
+                SwitchSettingRow(
+                    title = tr(lang, "放行 QUIC / UDP", "Allow QUIC / UDP"),
+                    subtitle = tr(
+                        lang,
+                        "订阅出口不支持 UDP 时默认拒绝 UDP 让 QUIC 回落 TCP；X 等应用不回落会无连接，打开此项放行。重连后生效",
+                        "By default UDP is rejected so QUIC falls back to TCP; enable if apps like X show no connection. Reconnect to apply",
+                    ),
+                    checked = settings.allowQUIC,
+                    onChange = { onChange(settings.copy(allowQUIC = it)) },
+                )
+                RowDivider()
                 val ruleLines = settings.ruleText.lines().count { it.isNotBlank() && !it.trim().startsWith("#") }
                 NavSettingRow(
                     title = tr(lang, "自定义规则", "Custom rules"),
