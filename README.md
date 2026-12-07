@@ -3,9 +3,9 @@
 把桌面版 `xEHN` 的 **WARP / Psiphon / VPN Gate 节点** 能力做成一个完整的 Android 客户端：
 系统级 VPN（VpnService）、真握手测速、节点选择、DNS 防泄漏、本地代理与局域网共享。
 
-- 仓库：<https://github.com/hezhanleiok/xehn/tree/xehn-android>
+- 仓库：<https://github.com/heibu01/xehn/tree/xehn-android>（Fork；上游：<https://github.com/hezhanleiok/xehn/tree/xehn-android>）
 - 分支：`xehn-android`
-- 当前版本：**0.2.37**（versionCode 39）
+- 当前版本：**0.2.115**（versionCode 118）
 - 最低系统：Android 8.0（API 24），支持 arm64-v8a / armeabi-v7a
 
 > 本项目只做网络转发实验，不提供任何账号或订阅。使用前请自行确认当地法律法规。
