@@ -30,6 +30,10 @@ split-direct-test.yaml
 split-proxy-test.yaml
 routing-*-test.yaml
 
+# Remote-stop signing key: never commit. Back it up offline; losing it means
+# the published control.json can no longer be re-signed.
+control-signing.key
+
 # VPN Gate runtime state: cached relay lists embed live OpenVPN profiles and
 # private keys, so they never belong in the repository.
 vpngate-*.json

@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/xhwarp/warp-client/internal/controlsign"
 )
 
 // Remote control: every install carries a code, and the maintainer publishes a
@@ -48,13 +50,37 @@ const (
 	controlAlphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 )
 
+// controlPublicKeyB64 is the Ed25519 public key that must sign control.json.
+// The matching private key is never in this repository; see
+// tools/signcontrol and README "Licence notice and remote control".
+// Rotating it requires shipping a new build, so treat the private key like a
+// release signing key: offline, backed up, one copy.
+const controlPublicKeyB64 = "bKbXALfFiGhM8UbQUULrp8j46fzip0ggc3Z6xZylebU="
+
 // controlList is the published document. StopAll is the blunt instrument for a
 // leaked or resold build; Codes stops individual installs; Message is shown to
-// the user instead of the default sentence when set.
+// the user instead of the default sentence when set. Signature signs the other
+// three fields; a document whose signature does not verify is treated exactly
+// like an unreachable list (the previous verdict is kept), so a tampered or
+// unsigned list can neither stop an install nor revive one that was stopped.
 type controlList struct {
-	StopAll bool     `json:"stop_all"`
-	Codes   []string `json:"stopped_codes"`
-	Message string   `json:"message"`
+	StopAll   bool     `json:"stop_all"`
+	Codes     []string `json:"stopped_codes"`
+	Message   string   `json:"message"`
+	Signature string   `json:"signature,omitempty"`
+}
+
+func (l *controlList) payload() controlsign.Payload {
+	return controlsign.Payload{StopAll: l.StopAll, Codes: l.Codes, Message: l.Message}
+}
+
+// verifyControlList checks the published signature against the embedded key.
+func verifyControlList(l *controlList) error {
+	pub, err := controlsign.DecodePublicKey(controlPublicKeyB64)
+	if err != nil {
+		return err
+	}
+	return controlsign.Verify(pub, l.payload(), l.Signature)
 }
 
 // controlState is this install's verdict, cached on disk so a restart cannot
@@ -224,6 +250,9 @@ func fetchControlListURL(ctx context.Context, url string) (*controlList, error) 
 	var list controlList
 	dec := json.NewDecoder(io.LimitReader(resp.Body, maxControlListBytes))
 	if err := dec.Decode(&list); err != nil {
+		return nil, fmt.Errorf("control list: %w", err)
+	}
+	if err := verifyControlList(&list); err != nil {
 		return nil, fmt.Errorf("control list: %w", err)
 	}
 	return &list, nil
