@@ -55,7 +55,7 @@ const (
 // tools/signcontrol and README "Licence notice and remote control".
 // Rotating it requires shipping a new build, so treat the private key like a
 // release signing key: offline, backed up, one copy.
-const controlPublicKeyB64 = "YcWOh+il9M3u1Cp8yhdPFhfKKm59QDKqQjM0JBvUXP8="
+const controlPublicKeyB64 = "bKbXALfFiGhM8UbQUULrp8j46fzip0ggc3Z6xZylebU="
 
 // controlList is the published document. StopAll is the blunt instrument for a
 // leaked or resold build; Codes stops individual installs; Message is shown to
