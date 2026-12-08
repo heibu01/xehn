@@ -23,14 +23,20 @@ this fork unless explicitly proposed upstream later.
       the next call re-probes after the core is allowlisted or replaced.
 - [x] Android: added an "Allow QUIC / UDP" setting (0.2.115) that disables
       the UDP-reject fallback rule for apps that do not fall back to TCP.
-- [ ] Publish Windows and Android builds together in one Release, each with
-      SHA-256 checksums and its own version/changelog section (see
-      `docs/RELEASE.md`).
+- [x] Publish Windows and Android builds together in one Release, each with
+      SHA-256 checksums and its own version/changelog section: see
+      `.github/workflows/release.yml` and `docs/RELEASE.md`. The workflow builds
+      both branches, writes one `SHA256SUMS.txt`, and rewrites the release body
+      with a Windows commit list and the Android `CHANGELOG.md` section. First
+      real run still needs a tag on GitHub.
 - [x] Allow opting out of the remote stop list with
       `XEHN_DISABLE_REMOTE_CONTROL=1`, cap the stop-list response size and cap
       the displayed stop message.
-- [ ] Consider signing the remote stop list, or removing the global stop
-      switch entirely.
+- [x] Sign the remote stop list with Ed25519 (`internal/controlsign`), verify
+      every fetch against the embedded key, and keep the signing key offline
+      (`control-signing.key`, git-ignored). An unsigned or tampered list is
+      treated like an unreachable one instead of being obeyed. Signing tool:
+      `tools/signcontrol`.
 
 ## P1: engineering
 
@@ -43,7 +49,11 @@ this fork unless explicitly proposed upstream later.
 - [x] Licence position clarified without relicensing upstream code: no root
       `LICENSE` added; README "Rights and licence" states upstream rights,
       personal-use fork modifications, and third-party GPL boundaries.
-- [ ] Split the largest root-package files into internal packages.
+- [x] Split the largest root-package files into focused files: `gui_native`
+      (3474 → 745 lines), `gui_page_home` (2439 → 1232), `connect`
+      (1967 → 878), plus new `internal/controlsign`. Moving the remaining GUI
+      and network files into `internal/` packages is still open, because it
+      needs exported types and is a larger, riskier refactor.
 - [x] Document every `replace` directive and local third-party patch
       (`docs/DEPENDENCIES.md`).
 - [ ] Make the active exit path explicit in the UI: mode, transport, final
@@ -51,7 +61,12 @@ this fork unless explicitly proposed upstream later.
 
 ## P2: experience and maintenance
 
-- [ ] Reproduce and fix UI readability / DPI scaling reports.
+- [x] Reproduce the minimum-window readability regression in
+      `layout_scale_test.go`: an 880x560 window shrank the page to ~75% and
+      with it every font (9pt → 7pt at 100% DPI). The type ramp now has a 0.9
+      floor (`fontZoomFor`) while geometry still shrinks to fit. A real-Windows
+      sweep at 100/125/150/200/250% is still worth running before closing the
+      DPI reports entirely.
 - [x] Explain the Windows and Android branches and download locations at the
       top of the README.
 - [x] Android README/CHANGELOG version synced (0.2.115).

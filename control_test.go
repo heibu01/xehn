@@ -1,9 +1,13 @@
 package main
 
 import (
+	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/xhwarp/warp-client/internal/controlsign"
 )
 
 // The code is read aloud, retyped and pasted into an email, so its shape is
@@ -183,4 +187,39 @@ func TestApplyControlList(t *testing.T) {
 			t.Fatalf("stale message survived: %q", st.Message)
 		}
 	})
+}
+
+// The embedded key must parse or every check fails silently (fail-open means
+// the stop channel would simply never work).
+func TestEmbeddedControlPublicKeyParses(t *testing.T) {
+	if _, err := controlsign.DecodePublicKey(controlPublicKeyB64); err != nil {
+		t.Fatalf("embedded control public key: %v", err)
+	}
+}
+
+// The published control.json must carry a signature made by the embedded key:
+// an unsigned file shipped by mistake would make the whole stop channel a
+// no-op, and the mistake would only surface during an actual stop.
+func TestPublishedControlListIsSigned(t *testing.T) {
+	raw, err := os.ReadFile("control.json")
+	if err != nil {
+		t.Fatalf("read control.json: %v", err)
+	}
+	var list controlList
+	if err := json.Unmarshal(raw, &list); err != nil {
+		t.Fatalf("parse control.json: %v", err)
+	}
+	if err := verifyControlList(&list); err != nil {
+		t.Fatalf("control.json: %v", err)
+	}
+}
+
+func TestVerifyControlListRejectsUnsignedAndTampered(t *testing.T) {
+	if err := verifyControlList(&controlList{}); err == nil {
+		t.Fatal("an unsigned list verified")
+	}
+	unsigned := &controlList{StopAll: true, Signature: "AAAA"}
+	if err := verifyControlList(unsigned); err == nil {
+		t.Fatal("a bogus signature verified")
+	}
 }

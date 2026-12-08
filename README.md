@@ -174,7 +174,8 @@ minutes:
 {
   "stop_all": false,
   "stopped_codes": ["ABCD-EFGH-JKMN-PQRS"],
-  "message": ""
+  "message": "",
+  "signature": "<base64 Ed25519 signature>"
 }
 ```
 
@@ -184,6 +185,31 @@ the default sentence. The check is deliberately **fail-open**: an unreachable
 list keeps the previous verdict, so an offline laptop or a blocked GitHub never
 bricks a legitimate install, while the verdict is cached in `control-state.json`
 so a restart cannot quietly put a stopped client back into service.
+
+The list is **signed** with Ed25519 and the client verifies every fetch against
+the public key embedded in `control.go`. TLS authenticates the host, not the
+document: without a signature anyone who can write the branch (or intercept the
+fetch) could publish `stop_all: true` and disable every install. An unsigned or
+tampered list fails verification and is treated like an unreachable list — it
+neither stops a client nor revives one that was already stopped.
+
+Signing is done offline with the private key that is **not** in this repository:
+
+```powershell
+# once: create the keypair; back up control-signing.key somewhere safe
+go run ./tools/signcontrol -gen -key control-signing.key
+
+# every time control.json changes: re-sign in place
+go run ./tools/signcontrol -key control-signing.key -in control.json -out control.json
+
+# optional: verify with the published key
+go run ./tools/signcontrol -verify -pub "<controlPublicKeyB64>" -in control.json
+```
+
+The key file is git-ignored. Rotating the key means shipping a build with a new
+`controlPublicKeyB64`; until then, losing the private key means a changed list
+can no longer be published.
+
 
 ### Updating
 

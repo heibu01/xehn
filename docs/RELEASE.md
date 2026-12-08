@@ -5,6 +5,23 @@ own version number and changelog section. Versions do not need to match:
 Android uses `versionName` from `app/build.gradle.kts` (currently
 0.2.115), Windows uses the release tag injected at build time.
 
+## Automated release
+
+[`.github/workflows/release.yml`](../.github/workflows/release.yml) runs when a
+release is published (or on manual dispatch with an existing tag):
+
+1. `windows` checks out the tag on `main`, downloads the latest mihomo
+   Windows core (verifying its published SHA-256), runs `pack.ps1`, and uploads
+   `XEHN-<windows-version>.zip`.
+2. `android` checks out `xehn-android`, builds `engine.aar` with gomobile and
+   the APK, and uploads `xehn-<android-version>.apk`.
+3. `publish` fails unless both succeeded, writes one `SHA256SUMS.txt`, uploads
+   all three files to the release, and rewrites the release body with a
+   Windows commit section and the Android `CHANGELOG.md` section.
+
+The workflow needs `contents: write` (already declared). It does not sign
+either binary; code signing remains a manual/legal step.
+
 ## Assets
 
 - `XEHN-<windows-version>.zip` — portable Windows package

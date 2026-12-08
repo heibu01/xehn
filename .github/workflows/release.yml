@@ -1,0 +1,230 @@
+name: Release
+
+# Publishes the Windows portable ZIP and the Android APK on one Release page,
+# each with its own version/changelog section and one SHA256SUMS.txt.
+#
+# The two clients live on separate branches (main / xehn-android) and their
+# versions move independently, so this workflow takes the version from each
+# branch instead of assuming one tag covers both.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to attach the assets to
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    name: Windows portable ZIP
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag }}
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install rsrc (manifest/icon embedding)
+        shell: pwsh
+        run: |
+          $gp = "$env:GITHUB_WORKSPACE\.gopath"
+          "GOPATH=$gp" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          $env:GOPATH = $gp
+          go install github.com/akavel/rsrc@latest
+          if ($LASTEXITCODE -ne 0) { throw 'go install rsrc failed' }
+
+      - name: Download the mihomo Windows core
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory -Force core | Out-Null
+          $headers = @{ 'User-Agent' = 'xehn-release'; 'Authorization' = "Bearer $env:GITHUB_TOKEN" }
+          $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/MetaCubeX/mihomo/releases/latest' -Headers $headers
+          $asset = $rel.assets | Where-Object { $_.name -match '^mihomo-windows-amd64-v[0-9.]+\.zip$' } | Select-Object -First 1
+          if (-not $asset) {
+            $asset = $rel.assets | Where-Object { $_.name -like 'mihomo-windows-amd64*.zip' } | Select-Object -First 1
+          }
+          if (-not $asset) { throw 'mihomo: no windows-amd64 zip asset in the latest release' }
+          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile core\mihomo.zip -Headers $headers
+          if ($asset.digest -and $asset.digest -like 'sha256:*') {
+            $want = $asset.digest.Substring(7)
+            $got = (Get-FileHash -Algorithm SHA256 core\mihomo.zip).Hash.ToLower()
+            if ($got -ne $want) { throw "mihomo zip digest mismatch: $got != $want" }
+          }
+          Expand-Archive core\mihomo.zip -DestinationPath core\mihomo-unpack -Force
+          $exe = Get-ChildItem core\mihomo-unpack -Recurse -Filter mihomo.exe | Select-Object -First 1
+          if (-not $exe) { throw 'mihomo zip contains no mihomo.exe' }
+          Copy-Item $exe.FullName core\mihomo.exe -Force
+
+      - name: Assemble the portable package
+        shell: pwsh
+        run: |
+          $ver = '${{ github.event.release.tag_name || inputs.tag }}' -replace '^v', ''
+          .\pack.ps1 -Version $ver
+          if ($LASTEXITCODE -ne 0) { throw 'pack.ps1 failed' }
+          Copy-Item "dist\XEHN.$ver.zip" "dist\XEHN-$ver.zip" -Force
+          $hash = (Get-FileHash -Algorithm SHA256 "dist\XEHN-$ver.zip").Hash.ToLower()
+          "$hash  XEHN-$ver.zip" | Out-File -Encoding ascii "dist\XEHN-$ver.zip.sha256"
+          "WINDOWS_VERSION=$ver" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-zip
+          path: |
+            dist/XEHN-*.zip
+            dist/XEHN-*.zip.sha256
+          if-no-files-found: error
+
+  android:
+    name: Android APK
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: xehn-android
+          path: android
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: android/engine/go.mod
+          cache-dependency-path: android/engine/go.sum
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK/NDK packages
+        shell: pwsh
+        run: |
+          sdkmanager --install 'platform-tools' 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.0.12077973'
+          if ($LASTEXITCODE -ne 0) { throw 'sdkmanager failed' }
+          "ANDROID_NDK_HOME=$env:ANDROID_HOME\ndk\27.0.12077973" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+
+      - name: Install gomobile
+        shell: pwsh
+        run: |
+          go install golang.org/x/mobile/cmd/gomobile@latest
+          go install golang.org/x/mobile/cmd/gobind@latest
+          "$(go env GOPATH)\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+
+      - name: Build engine AAR and APK
+        working-directory: android
+        shell: pwsh
+        run: |
+          $env:JAVA_TOOL_OPTIONS = '-Dfile.encoding=UTF-8'
+          .\tools\build-engine.ps1 -SkipTest
+          if ($LASTEXITCODE -ne 0) { throw 'build-engine.ps1 failed' }
+          .\tools\build-apk.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'build-apk.ps1 failed' }
+
+      - name: Collect the APK
+        shell: pwsh
+        run: |
+          $apk = Get-ChildItem android\app\build\outputs\apk\debug -Filter *.apk | Select-Object -First 1
+          if (-not $apk) { throw 'no APK produced' }
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item $apk.FullName (Join-Path dist $apk.Name) -Force
+          $hash = (Get-FileHash -Algorithm SHA256 (Join-Path dist $apk.Name)).Hash.ToLower()
+          "$hash  $($apk.Name)" | Out-File -Encoding ascii "dist\$($apk.Name).sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: dist/*.apk
+          if-no-files-found: error
+
+  publish:
+    name: Attach both builds to one release
+    needs: [windows, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: xehn-android
+          path: android-meta
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          path: main-meta
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Build SHA256SUMS.txt
+        run: |
+          cd dist
+          rm -f SHA256SUMS.txt
+          for f in XEHN-*.zip xehn-*.apk; do
+            [ -f "$f" ] || { echo "missing asset: $f"; exit 1; }
+            sha256sum "$f" >> SHA256SUMS.txt
+          done
+          cat SHA256SUMS.txt
+
+      - name: Publish to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          set -euo pipefail
+          WIN_VER=$(echo "$TAG" | sed 's/^v//')
+          ANDROID_VER=$(grep -m1 'versionName' android-meta/app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
+          WIN_SHA=$(sha256sum dist/XEHN-*.zip | awk '{print $1}')
+          APK=$(basename dist/xehn-*.apk)
+          APK_SHA=$(sha256sum "dist/$APK" | awk '{print $1}')
+
+          # Windows changes: commits since the previous tag. Android changes:
+          # the top section of that branch's CHANGELOG.md.
+          PREV=$(cd main-meta && git describe --tags --abbrev=0 "$TAG^" 2>/dev/null || true)
+          if [ -n "$PREV" ]; then
+            WIN_NOTES=$(cd main-meta && git log "$PREV..$TAG" --no-merges --pretty='- %s')
+          else
+            WIN_NOTES='- See the commit history for this tag.'
+          fi
+          ANDROID_NOTES=$(awk -v ver="$ANDROID_VER" '$0 ~ "^## " ver "$" {on=1; next} on && /^## / {exit} on' android-meta/CHANGELOG.md | sed '/^---$/d')
+
+          OLD_BODY=$(gh release view "$TAG" --json body -q .body || true)
+          {
+            echo "## Windows · v$WIN_VER"
+            echo
+            echo "$WIN_NOTES"
+            echo
+            echo "- Asset: \`$(basename dist/XEHN-*.zip)\`"
+            echo "- SHA-256: \`$WIN_SHA\`"
+            echo
+            echo "## Android · $ANDROID_VER"
+            echo
+            echo "${ANDROID_NOTES:-- No Android changelog entry found.}"
+            echo
+            echo "- Asset: \`$APK\`"
+            echo "- SHA-256: \`$APK_SHA\`"
+            if [ -n "$OLD_BODY" ]; then
+              echo
+              echo "---"
+              echo
+              echo "$OLD_BODY"
+            fi
+          } > release-body.md
+          cat release-body.md
+
+          gh release upload "$TAG" dist/XEHN-*.zip dist/xehn-*.apk dist/SHA256SUMS.txt --clobber
+          gh release edit "$TAG" --notes-file release-body.md
