@@ -397,3 +397,18 @@ recovery. `internal/core` — config validation, atomic write, readiness timeout
 clean degradation, endpoint ranking tie-breaks, portable-home override, and
 (with `WARP_TEST_MIHOMO`) the live core integration across `awg` / `wg` /
 `masque` / `masque-h2`.
+
+## Rights and licence
+
+This repository is a fork of
+[`hezhanleiok/xehn`](https://github.com/hezhanleiok/xehn). Upstream code
+remains the property of its original author; this fork does not relicense
+it. Modifications in this fork are provided for personal use and study.
+The upstream notice still applies: **本软件开源免费，仅供学习交流使用，
+禁止售卖！**
+
+Third-party components keep their own licences. In particular, the
+bundled mihomo core and Psiphon sidecar are GPL-3.0 and run as separate
+processes; see [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) and
+`third_party/GPL-3.0.txt`. Legal review is required before any public
+redistribution.

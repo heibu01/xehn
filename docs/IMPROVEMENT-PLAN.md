@@ -16,12 +16,16 @@ this fork unless explicitly proposed upstream later.
       archives when present, and reject archives without the core exe.
 - [x] Quarantine an unusable or non-executable core aside (`.bad-<time>`)
       instead of letting it block re-download.
-- [ ] Further improve recovery when the core crashes during capability
-      probing.
+- [x] Further improve recovery when the core crashes during capability
+      probing: a crash or timeout on `mihomo -v` now short-circuits the
+      per-protocol probes instead of relaunching the crashing core once
+      (plus a retry) per protocol; the unknown verdict is not cached, so
+      the next call re-probes after the core is allowlisted or replaced.
 - [x] Android: added an "Allow QUIC / UDP" setting (0.2.115) that disables
       the UDP-reject fallback rule for apps that do not fall back to TCP.
-- [ ] Publish Windows and Android builds together in Releases with checksums
-      and a single changelog.
+- [ ] Publish Windows and Android builds together in one Release, each with
+      SHA-256 checksums and its own version/changelog section (see
+      `docs/RELEASE.md`).
 - [x] Allow opting out of the remote stop list with
       `XEHN_DISABLE_REMOTE_CONTROL=1`, cap the stop-list response size and cap
       the displayed stop message.
@@ -36,8 +40,9 @@ this fork unless explicitly proposed upstream later.
       step can be added to the workflow later.
 - [x] Add issue templates, a pull request template, `CONTRIBUTING.md` and
       `SECURITY.md`.
-- [ ] Clarify the project licence and third-party GPL boundaries in a root
-      `LICENSE` decision. Do not guess a licence for upstream code.
+- [x] Licence position clarified without relicensing upstream code: no root
+      `LICENSE` added; README "Rights and licence" states upstream rights,
+      personal-use fork modifications, and third-party GPL boundaries.
 - [ ] Split the largest root-package files into internal packages.
 - [x] Document every `replace` directive and local third-party patch
       (`docs/DEPENDENCIES.md`).
@@ -51,4 +56,6 @@ this fork unless explicitly proposed upstream later.
       top of the README.
 - [x] Android README/CHANGELOG version synced (0.2.115).
 - [x] Scrub subscription URLs (including tokens) from fetch errors before
-      they reach the GUI log; continue auditing other log paths.
+      they reach the GUI log. The GUI log sink (`appendLog`) now scrubs
+      every line again as defense in depth, proxy URLs (socks/http userinfo)
+      are covered, and the `-proxy` parse error no longer echoes credentials.
