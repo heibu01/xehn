@@ -70,8 +70,9 @@ jobs:
             if ($got -ne $want) { throw "mihomo zip digest mismatch: $got != $want" }
           }
           Expand-Archive core\mihomo.zip -DestinationPath core\mihomo-unpack -Force
-          $exe = Get-ChildItem core\mihomo-unpack -Recurse -Filter mihomo.exe | Select-Object -First 1
-          if (-not $exe) { throw 'mihomo zip contains no mihomo.exe' }
+          # The asset is named mihomo-windows-amd64.exe, not mihomo.exe.
+          $exe = Get-ChildItem core\mihomo-unpack -Recurse -Filter *.exe | Select-Object -First 1
+          if (-not $exe) { throw 'mihomo zip contains no .exe' }
           Copy-Item $exe.FullName core\mihomo.exe -Force
 
       - name: Assemble the portable package
@@ -118,6 +119,10 @@ jobs:
           java-version: '17'
 
       - uses: android-actions/setup-android@v3
+        with:
+          # cmdline-tools 16 no longer ships the obsolete "tools" package, which
+          # the action's default ("tools platform-tools") asks sdkmanager for.
+          packages: platform-tools
 
       - name: Install Android SDK/NDK packages
         shell: pwsh
