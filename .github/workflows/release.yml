@@ -12,14 +12,18 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing release tag to attach the assets to
-        required: true
+        description: Existing release tag (required unless build_only)
+        required: false
+      build_only:
+        description: Build both clients but do not create or modify a release
+        type: boolean
+        default: false
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.event.release.tag_name || inputs.tag }}
+  group: release-${{ github.event.release.tag_name || inputs.tag || github.run_id }}
   cancel-in-progress: false
 
 jobs:
@@ -29,7 +33,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.release.tag_name || inputs.tag }}
+          ref: ${{ github.event.release.tag_name || inputs.tag || github.ref }}
           fetch-depth: 0
 
       - uses: actions/setup-go@v5
@@ -73,7 +77,12 @@ jobs:
       - name: Assemble the portable package
         shell: pwsh
         run: |
-          $ver = '${{ github.event.release.tag_name || inputs.tag }}' -replace '^v', ''
+          $tag = '${{ github.event.release.tag_name || inputs.tag }}'
+          if ($tag) {
+            $ver = $tag -replace '^v', ''
+          } else {
+            $ver = "0.0.0-ci.$env:GITHUB_RUN_NUMBER"
+          }
           .\pack.ps1 -Version $ver
           if ($LASTEXITCODE -ne 0) { throw 'pack.ps1 failed' }
           Copy-Item "dist\XEHN.$ver.zip" "dist\XEHN-$ver.zip" -Force
@@ -153,6 +162,7 @@ jobs:
   publish:
     name: Attach both builds to one release
     needs: [windows, android]
+    if: ${{ github.event_name == 'release' || inputs.build_only != true }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
