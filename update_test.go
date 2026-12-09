@@ -14,6 +14,7 @@ import (
 func TestUpdateAssetPick(t *testing.T) {
 	rel := &releaseInfo{Tag: "v1.2.3", Assets: []releaseAsset{
 		{Name: "notes.txt", URL: "x"},
+		{Name: "symbols.zip", URL: "https://example/symbols.zip"},
 		{Name: "XEHN.1.2.3.zip", URL: "https://example/XEHN.1.2.3.zip"},
 	}}
 	a, ok := updateAsset(rel)
@@ -25,6 +26,14 @@ func TestUpdateAssetPick(t *testing.T) {
 	}
 	if _, ok := updateAsset(&releaseInfo{Tag: "v9"}); ok {
 		t.Fatal("a release without a zip must not be installable")
+	}
+	// The current dash name wins over the older dot name when both exist.
+	both := &releaseInfo{Tag: "v1.2.3", Assets: []releaseAsset{
+		{Name: "XEHN.1.2.3.zip", URL: "old"},
+		{Name: "XEHN-1.2.3.zip", URL: "new"},
+	}}
+	if a, ok := updateAsset(both); !ok || a.Name != "XEHN-1.2.3.zip" {
+		t.Fatalf("picked %+v ok=%v", a, ok)
 	}
 }
 
@@ -48,19 +57,36 @@ func makeZip(t *testing.T, name string, body []byte) []byte {
 // extractExe has to find the program wherever the packaging put it, and must
 // reject an archive that carries something else.
 func TestExtractExe(t *testing.T) {
+	dir := t.TempDir()
+	zipPath := filepath.Join(dir, "update.zip")
 	body := append([]byte("MZ"), make([]byte, 1024)...)
-	got, err := extractExe(makeZip(t, "XEHN/xehn.exe", body))
-	if err != nil {
+	if err := os.WriteFile(zipPath, makeZip(t, "XEHN/xehn.exe", body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(dir, "xehn.exe")
+	if err := extractExeToFile(zipPath, dst); err != nil {
 		t.Fatalf("extract: %v", err)
+	}
+	got, err := os.ReadFile(dst)
+	if err != nil {
+		t.Fatal(err)
 	}
 	if !bytes.Equal(got, body) {
 		t.Fatal("payload differs")
 	}
 
-	if _, err := extractExe(makeZip(t, "XEHN/readme.txt", []byte("hi"))); err == nil {
+	bad := filepath.Join(dir, "bad.zip")
+	if err := os.WriteFile(bad, makeZip(t, "XEHN/readme.txt", []byte("hi")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := extractExeToFile(bad, dst); err == nil {
 		t.Fatal("expected an error for an archive without xehn.exe")
 	}
-	if _, err := extractExe([]byte("not a zip")); err == nil {
+	garbage := filepath.Join(dir, "garbage.zip")
+	if err := os.WriteFile(garbage, []byte("not a zip"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := extractExeToFile(garbage, dst); err == nil {
 		t.Fatal("expected an error for garbage")
 	}
 }
@@ -113,10 +139,13 @@ func TestVerifyUpdateDigest(t *testing.T) {
 	if err := verifyUpdateDigest(data, good); err != nil {
 		t.Fatalf("matching digest rejected: %v", err)
 	}
-	if err := verifyUpdateDigest(data, ""); err != nil {
-		t.Fatalf("empty digest should be accepted: %v", err)
+	if err := verifyUpdateDigest(data, ""); err == nil {
+		t.Fatal("empty digest should be rejected: an unverified update must not be installed")
 	}
 	if err := verifyUpdateDigest(data, "sha256:0000"); err == nil {
 		t.Fatal("mismatched digest should be rejected")
+	}
+	if err := verifyUpdateDigestHex("0000", good); err == nil {
+		t.Fatal("a mismatched pre-computed digest should be rejected")
 	}
 }
