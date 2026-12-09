@@ -156,6 +156,9 @@ func TestParseExitIPCountryFormats(t *testing.T) {
 
 func TestBuildPsiphonConfigLoadsCleanly(t *testing.T) {
 	raw, err := os.ReadFile("../../app/src/main/assets/psiphon/client.config")
+	if os.IsNotExist(err) {
+		t.Skip("client.config is optional and not checked in")
+	}
 	if err != nil {
 		t.Fatalf("read client.config: %v", err)
 	}
@@ -183,6 +186,9 @@ func TestBuildPsiphonConfigLoadsCleanly(t *testing.T) {
 // 掉到 14 再全部被 SkipServerEntry，日志就是「1m0s 内没有建立隧道」。
 func TestUpstreamProxyDisablesTactics(t *testing.T) {
 	raw, err := os.ReadFile("../../app/src/main/assets/psiphon/client.config")
+	if os.IsNotExist(err) {
+		t.Skip("client.config is optional and not checked in")
+	}
 	if err != nil {
 		t.Fatalf("read client.config: %v", err)
 	}

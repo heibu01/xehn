@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"os"
 	"strings"
 	"testing"
 )
@@ -23,11 +22,7 @@ import (
 
 // 出口模式零流量兜底必须存在，并且带 30s 阈值。
 func TestEgressIdleFallbackExists(t *testing.T) {
-	data, err := os.ReadFile("engine.go")
-	if err != nil {
-		t.Fatalf("读不到 engine.go：%v", err)
-	}
-	src := string(data)
+	src := readEngineSource(t, "engine.go")
 
 	if !strings.Contains(src, "egressIdleLimit") {
 		t.Fatal("找不到出口模式的零流量兜底阈值 egressIdleLimit：" +
@@ -48,11 +43,7 @@ func TestEgressIdleFallbackExists(t *testing.T) {
 // 纯节点模式下 hostProbe 同样可能为 false，但那条链路有 mihomo 自己的健康检查
 // 和 rankSubExit 兜着。拿零流量去判死一条正常空闲的纯节点会话是明确的误伤。
 func TestEgressIdleFallbackOnlyForOverlay(t *testing.T) {
-	data, err := os.ReadFile("engine.go")
-	if err != nil {
-		t.Fatalf("读不到 engine.go：%v", err)
-	}
-	src := string(data)
+	src := readEngineSource(t, "engine.go")
 
 	// 找到兜底判断那一段，确认它带了出口类型判据。
 	const marker = "} else if egressKind != \"\" && now.Sub(noFlowSince) >= egressIdleLimit {"
@@ -67,11 +58,7 @@ func TestEgressIdleFallbackOnlyForOverlay(t *testing.T) {
 // 顺序反了会在「刚好这一轮有流量」时仍然拿旧的计时戳判死 —— 现场表现是
 // 「明明在下载，却被判成零流量并重连」。
 func TestEgressIdleResetsBeforeJudging(t *testing.T) {
-	data, err := os.ReadFile("engine.go")
-	if err != nil {
-		t.Fatalf("读不到 engine.go：%v", err)
-	}
-	src := string(data)
+	src := readEngineSource(t, "engine.go")
 
 	resetIdx := strings.Index(src, "有字节在走就重置计时")
 	judgeIdx := strings.Index(src, "} else if egressKind != \"\" && now.Sub(noFlowSince) >= egressIdleLimit {")
@@ -98,11 +85,7 @@ func TestEgressIdleResetsBeforeJudging(t *testing.T) {
 // 用户挂着不动三十秒 → 载荷恒 0 → 旧代码判「保活也没有回包」→ 自动重连一次。
 // 用户 2026-12-01 报的「订阅模式，赛风出口出现一次自动断开重连」就是它。
 func TestEgressIdleNeedsVerdictGate(t *testing.T) {
-	data, err := os.ReadFile("engine.go")
-	if err != nil {
-		t.Fatalf("读不到 engine.go：%v", err)
-	}
-	src := string(data)
+	src := readEngineSource(t, "engine.go")
 
 	if !strings.Contains(src, "egressIdleVerdictUsable()") {
 		t.Fatal("找不到 egressIdleVerdictUsable：赛风的载荷计数在空闲时恒 0，" +
