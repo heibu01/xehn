@@ -113,5 +113,7 @@ func readEngineSource(t *testing.T, name string) string {
 	if err != nil {
 		t.Fatalf("读 %s 失败: %v", name, err)
 	}
-	return string(b)
+	// Windows checkouts (and core.autocrlf) turn LF into CRLF. Tests that
+	// search for "\n}\n" or multi-line snippets must see one spelling.
+	return strings.ReplaceAll(string(b), "\r\n", "\n")
 }

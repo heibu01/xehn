@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"os"
 	"strings"
 	"testing"
 )
@@ -31,11 +30,7 @@ import (
 // 会话中途换掉 select 组 —— 而用户的诉求是「不要替我换节点」，不是「只在某种
 // 模式下别换」。
 func TestBackgroundFrontProbeIsGone(t *testing.T) {
-	data, err := os.ReadFile("warpbackend.go")
-	if err != nil {
-		t.Fatalf("读不到 warpbackend.go：%v", err)
-	}
-	src := string(data)
+	src := readEngineSource(t, "warpbackend.go")
 
 	if strings.Contains(src, "go b.probeFrontInBackground(") {
 		t.Fatal("后台前置带宽复核又被接回去了：会话期间换前置会掐断出口载体长连接，" +
@@ -51,11 +46,7 @@ func TestBackgroundFrontProbeIsGone(t *testing.T) {
 // reselectFrontByBandwidth 必须接收 egress（保留参数用于日志/兼容），
 // 但它不得再调用 SwitchGroup 去换前置。
 func TestReselectTakesEgress(t *testing.T) {
-	data, err := os.ReadFile("warpbackend.go")
-	if err != nil {
-		t.Fatalf("读不到 warpbackend.go：%v", err)
-	}
-	src := string(data)
+	src := readEngineSource(t, "warpbackend.go")
 	const sig = "func (b *warpBackend) reselectFrontByBandwidth("
 	i := strings.Index(src, sig)
 	if i < 0 {
