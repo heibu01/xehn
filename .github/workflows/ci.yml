@@ -62,6 +62,11 @@ jobs:
       - name: Test with race detector
         run: go test -race ./...
 
+      # Fail on vulnerabilities that are reachable from this code. The version
+      # is pinned so a new govulncheck release cannot change the gate on its own.
+      - name: Scan for known vulnerabilities
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+
       - name: Build for Windows
         env:
           GOOS: windows
