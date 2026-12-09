@@ -27,6 +27,7 @@ param(
     [string]$PsiphonExePath = "",
     [string]$PsiphonConfigPath = "",
     [string]$Version = "",
+    [string]$MihomoVersion = "",
     [switch]$SkipBuild
 )
 
@@ -38,6 +39,32 @@ $bin = Join-Path $buildDir 'xehn.exe'
 $root = Join-Path $dist 'XEHN'
 $stamp = Get-Date -Format 'yyyyMMddHHmmss'
 if (-not $Version) { $Version = "0.3.0-$stamp" }
+
+# Resolve the core before compiling. Its version is injected into the binary so
+# a repair download can never install an older core than the one in this ZIP.
+if (-not $MihomoPath) { $MihomoPath = Join-Path $here 'core\mihomo.exe' }
+if (-not (Test-Path $MihomoPath)) {
+    throw "mihomo core not found at $MihomoPath; pass -MihomoPath <path>"
+}
+if ((Get-Item $MihomoPath).Length -lt 1MB) {
+    throw "mihomo core at $MihomoPath is too small; refusing to ship a broken core"
+}
+# `mihomo -v` writes to stderr on some builds; strict mode would treat that as a
+# terminating error even though the command succeeded.
+$eapPrev = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
+$coreVersionOut = (& $MihomoPath -v 2>&1 | Out-String)
+$ErrorActionPreference = $eapPrev
+$detectedCoreVersion = [regex]::Match($coreVersionOut, 'v\d+\.\d+\.\d+').Value
+if (-not $MihomoVersion) {
+    if (-not $detectedCoreVersion) {
+        throw "could not read the mihomo version from '$MihomoPath -v'; pass -MihomoVersion <vX.Y.Z>"
+    }
+    $MihomoVersion = $detectedCoreVersion
+} elseif ($detectedCoreVersion -and $detectedCoreVersion -ne $MihomoVersion) {
+    throw "mihomo version mismatch: binary reports $detectedCoreVersion, but -MihomoVersion is $MihomoVersion"
+}
+Write-Host "mihomo version: $MihomoVersion"
 
 New-Item -ItemType Directory -Force -Path $buildDir | Out-Null
 
@@ -84,7 +111,7 @@ if (-not $SkipBuild) {
     # ONE program file. The windowsgui subsystem keeps a double-click free of a
     # console window; CLI subcommands dispatch through the same exe and attach
     # to the caller's terminal at startup, so the old console twin is gone.
-    go build -trimpath -ldflags "-s -w -H windowsgui -X main.version=$Version -X main.windowsGUIBuild=1 -X main.buildStamp=$stamp" -o $bin .
+    go build -trimpath -ldflags "-s -w -H windowsgui -X main.version=$Version -X main.windowsGUIBuild=1 -X main.buildStamp=$stamp -X github.com/xhwarp/warp-client/internal/core.BundledCoreVersion=$MihomoVersion" -o $bin .
     if ($LASTEXITCODE -ne 0) { Pop-Location; throw "single windowsgui build failed" }
 
     Pop-Location
@@ -136,21 +163,11 @@ Copy-Item $bin (Join-Path $root 'xehn.exe')
 # Core: a release ZIP without mihomo.exe is the number-one cause of first-run
 # "Clash 核心不可用" reports. Default to the core in the source tree and refuse
 # to package anything that lacks a real binary.
-if (-not $MihomoPath) { $MihomoPath = Join-Path $here 'core\mihomo.exe' }
-if (-not (Test-Path $MihomoPath)) {
-    throw "mihomo core not found at $MihomoPath; pass -MihomoPath <path>"
-}
-if ((Get-Item $MihomoPath).Length -lt 1MB) {
-    throw "mihomo core at $MihomoPath is too small; refusing to ship a broken core"
-}
 # download.go's defaultVersion must match this binary's version, otherwise a
-# repair download could silently install an older core.
-if ($MihomoPath -and (Test-Path $MihomoPath)) {
-    Copy-Item $MihomoPath (Join-Path $root 'core\mihomo.exe') -Force
-    Write-Host "bundled core: $([math]::Round((Get-Item $MihomoPath).Length/1MB,1)) MB"
-} else {
-    Write-Host "no -MihomoPath given: core/ stays empty; the GUI offers one-click download"
-}
+# repair download could silently install an older core. BundledCoreVersion was
+# injected above from this exact file.
+Copy-Item $MihomoPath (Join-Path $root 'core\mihomo.exe') -Force
+Write-Host "bundled core: $MihomoVersion ($([math]::Round((Get-Item $MihomoPath).Length/1MB,1)) MB)"
 
 # Geo databases: the "bypass mainland" preset renders GEOSITE,cn / GEOIP,CN,
 # and mihomo refuses a config that references geodata it cannot find. Bundling

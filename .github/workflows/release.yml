@@ -6,6 +6,10 @@ name: Release
 # The two clients live on separate branches (main / xehn-android) and their
 # versions move independently, so this workflow takes the version from each
 # branch instead of assuming one tag covers both.
+#
+# Re-running: use "Re-run failed jobs", not a full re-run. A full re-run rebuilds
+# xehn.exe and changes its SHA-256, which resets the Microsoft SmartScreen
+# reputation documented in pack.ps1.
 on:
   release:
     types: [published]
@@ -20,7 +24,7 @@ on:
         default: false
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.event.release.tag_name || inputs.tag || github.run_id }}
@@ -30,6 +34,12 @@ jobs:
   windows:
     name: Windows portable ZIP
     runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      # Keep this in sync with internal/core/download.go's defaultVersion. The
+      # version is passed to pack.ps1 and injected as BundledCoreVersion so a
+      # repair download cannot install an older core than the bundled one.
+      MIHOMO_VERSION: v1.19.33
     steps:
       - uses: actions/checkout@v7
         with:
@@ -40,6 +50,14 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+
+      - name: Vet and test
+        shell: pwsh
+        run: |
+          go vet -unsafeptr=false ./...
+          if ($LASTEXITCODE -ne 0) { throw 'go vet failed' }
+          go test ./...
+          if ($LASTEXITCODE -ne 0) { throw 'go test failed' }
 
       - name: Install rsrc (manifest/icon embedding)
         shell: pwsh
@@ -56,13 +74,14 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           New-Item -ItemType Directory -Force core | Out-Null
+          $tag = $env:MIHOMO_VERSION
           $headers = @{ 'User-Agent' = 'xehn-release'; 'Authorization' = "Bearer $env:GITHUB_TOKEN" }
-          $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/MetaCubeX/mihomo/releases/latest' -Headers $headers
-          $asset = $rel.assets | Where-Object { $_.name -match '^mihomo-windows-amd64-v[0-9.]+\.zip$' } | Select-Object -First 1
+          $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/MetaCubeX/mihomo/releases/tags/$tag" -Headers $headers
+          $asset = $rel.assets | Where-Object { $_.name -eq "mihomo-windows-amd64-$tag.zip" } | Select-Object -First 1
           if (-not $asset) {
-            $asset = $rel.assets | Where-Object { $_.name -like 'mihomo-windows-amd64*.zip' } | Select-Object -First 1
+            $asset = $rel.assets | Where-Object { $_.name -like "mihomo-windows-amd64*$tag.zip" } | Select-Object -First 1
           }
-          if (-not $asset) { throw 'mihomo: no windows-amd64 zip asset in the latest release' }
+          if (-not $asset) { throw "mihomo: no windows-amd64 zip asset in release $tag" }
           Invoke-WebRequest -Uri $asset.browser_download_url -OutFile core\mihomo.zip -Headers $headers
           if ($asset.digest -and $asset.digest -like 'sha256:*') {
             $want = $asset.digest.Substring(7)
@@ -78,13 +97,13 @@ jobs:
       - name: Assemble the portable package
         shell: pwsh
         run: |
-          $tag = '${{ github.event.release.tag_name || inputs.tag }}'
-          if ($tag) {
-            $ver = $tag -replace '^v', ''
+          $appTag = '${{ github.event.release.tag_name || inputs.tag }}'
+          if ($appTag) {
+            $ver = $appTag -replace '^v', ''
           } else {
             $ver = "0.0.0-ci.$env:GITHUB_RUN_NUMBER"
           }
-          .\pack.ps1 -Version $ver
+          .\pack.ps1 -Version $ver -MihomoVersion $env:MIHOMO_VERSION
           if ($LASTEXITCODE -ne 0) { throw 'pack.ps1 failed' }
           Copy-Item "dist\XEHN.$ver.zip" "dist\XEHN-$ver.zip" -Force
           $hash = (Get-FileHash -Algorithm SHA256 "dist\XEHN-$ver.zip").Hash.ToLower()
@@ -102,6 +121,7 @@ jobs:
   android:
     name: Android APK
     runs-on: windows-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
         with:
@@ -169,6 +189,9 @@ jobs:
     needs: [windows, android]
     if: ${{ github.event_name == 'release' || inputs.build_only != true }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
         with:
@@ -218,7 +241,8 @@ jobs:
           fi
           ANDROID_NOTES=$(awk -v ver="$ANDROID_VER" '$0 ~ "^## " ver "$" {on=1; next} on && /^## / {exit} on' android-meta/CHANGELOG.md | sed '/^---$/d')
 
-          OLD_BODY=$(gh release view "$TAG" --json body -q .body || true)
+          # Replace the body instead of appending to it: a re-run used to
+          # duplicate the previous notes (and the tag-creation placeholder).
           {
             echo "## Windows · v$WIN_VER"
             echo
@@ -233,12 +257,6 @@ jobs:
             echo
             echo "- Asset: \`$APK\`"
             echo "- SHA-256: \`$APK_SHA\`"
-            if [ -n "$OLD_BODY" ]; then
-              echo
-              echo "---"
-              echo
-              echo "$OLD_BODY"
-            fi
           } > release-body.md
           cat release-body.md
 
