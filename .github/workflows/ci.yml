@@ -13,21 +13,54 @@ jobs:
   go:
     name: Go vet, test and Windows build
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
 
+      - name: Check formatting
+        run: |
+          unformatted=$(gofmt -l . | grep -v '^third_party/' || true)
+          if [ -n "$unformatted" ]; then
+            echo "These files need gofmt:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      # The release workflow pins mihomo and pack.ps1 injects that version into
+      # the binary. Keep it equal to the repair-download fallback in
+      # internal/core/download.go, otherwise a repair can install an older core.
+      - name: Check pinned mihomo version
+        run: |
+          workflow_ver=$(grep -m1 'MIHOMO_VERSION:' .github/workflows/release.yml | sed -E 's/.*MIHOMO_VERSION:[[:space:]]*([^[:space:]]+).*/\1/')
+          go_ver=$(grep -m1 'defaultVersion = ' internal/core/download.go | sed -E 's/.*"([^"]+)".*/\1/')
+          if [ -z "$workflow_ver" ] || [ "$workflow_ver" != "$go_ver" ]; then
+            echo "mihomo version mismatch: release.yml=$workflow_ver download.go=$go_ver"
+            exit 1
+          fi
+
       - name: Vet
         run: go vet ./...
 
-      - name: Test
-        run: go test ./...
+      # The Windows-only files (GUI, registry, guard) are excluded from the
+      # Linux test run above, so compile-check them explicitly. The unsafeptr
+      # analyzer is off because Win32 callbacks and clipboard memory arrive as
+      # uintptr by design; those two conversions are audited and intentional.
+      - name: Vet for Windows
+        env:
+          GOOS: windows
+          GOARCH: amd64
+          CGO_ENABLED: "0"
+        run: go vet -unsafeptr=false ./...
+
+      - name: Test with race detector
+        run: go test -race ./...
 
       - name: Build for Windows
         env:
