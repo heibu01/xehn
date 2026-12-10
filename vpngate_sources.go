@@ -58,9 +58,9 @@ const (
 // is last because it is blocked on exactly the networks this route exists to
 // serve — it only works once the tunnel is already up.
 var vpnGatePoolURLs = []string{
-	"https://ghproxy.net/https://raw.githubusercontent.com/hezhanleiok/xehn/pool/nodes.json",
-	"https://cdn.jsdelivr.net/gh/hezhanleiok/xehn@pool/nodes.json",
-	"https://raw.githubusercontent.com/hezhanleiok/xehn/pool/nodes.json",
+	"https://ghproxy.net/https://raw.githubusercontent.com/heibu01/xehn/pool/nodes.json",
+	"https://cdn.jsdelivr.net/gh/heibu01/xehn@pool/nodes.json",
+	"https://raw.githubusercontent.com/heibu01/xehn/pool/nodes.json",
 }
 
 // vpnGateRoute is one way to obtain the node list. Fetch returns nodes rather

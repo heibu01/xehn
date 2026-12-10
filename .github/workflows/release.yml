@@ -177,14 +177,14 @@ jobs:
           cp third_party/GPL-3.0.txt "$root/licenses/"
 
           core_url="https://github.com/MetaCubeX/mihomo/releases/download/$MIHOMO_VERSION"
-          curl -fsSL "$core_url/mihomo-linux-amd64-compatible-$MIHOMO_VERSION.gz" -o /tmp/mihomo.gz
+          curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors "$core_url/mihomo-linux-amd64-compatible-$MIHOMO_VERSION.gz" -o /tmp/mihomo.gz
           gzip -dc /tmp/mihomo.gz > "$root/core/mihomo"
           chmod +x "$root/core/mihomo"
 
           geo_url="https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest"
           for f in geosite.dat geoip.metadb; do
-            curl -fsSL "$geo_url/$f" -o "$root/core/$f"
-            curl -fsSL "$geo_url/$f.sha256sum" -o "$root/core/$f.sha256sum"
+            curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors "$geo_url/$f" -o "$root/core/$f"
+            curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors "$geo_url/$f.sha256sum" -o "$root/core/$f.sha256sum"
             (cd "$root/core" && sha256sum -c "$f.sha256sum")
             rm "$root/core/$f.sha256sum"
           done
@@ -285,14 +285,14 @@ jobs:
           cp assets/logo.png "$root/share/icons/hicolor/256x256/apps/xehn.png"
 
           core_url="https://github.com/MetaCubeX/mihomo/releases/download/$MIHOMO_VERSION"
-          curl -fsSL "$core_url/mihomo-linux-amd64-compatible-$MIHOMO_VERSION.gz" -o /tmp/mihomo.gz
+          curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors "$core_url/mihomo-linux-amd64-compatible-$MIHOMO_VERSION.gz" -o /tmp/mihomo.gz
           gzip -dc /tmp/mihomo.gz > "$root/core/mihomo"
           chmod +x "$root/core/mihomo"
 
           geo_url="https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest"
           for f in geosite.dat geoip.metadb; do
-            curl -fsSL "$geo_url/$f" -o "$root/core/$f"
-            curl -fsSL "$geo_url/$f.sha256sum" -o "$root/core/$f.sha256sum"
+            curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors "$geo_url/$f" -o "$root/core/$f"
+            curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors "$geo_url/$f.sha256sum" -o "$root/core/$f.sha256sum"
             (cd "$root/core" && sha256sum -c "$f.sha256sum")
             rm "$root/core/$f.sha256sum"
           done

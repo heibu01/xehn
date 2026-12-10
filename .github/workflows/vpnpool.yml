@@ -3,7 +3,7 @@ name: vpnpool
 # Publishes the current VPN Gate node list as nodes.json on the `pool` branch.
 #
 # The client reads it through jsDelivr:
-#   https://cdn.jsdelivr.net/gh/hezhanleiok/xehn@pool/nodes.json
+#   https://cdn.jsdelivr.net/gh/heibu01/xehn@pool/nodes.json
 #
 # The point is reachability, not volume: the API returns the complete live list
 # (~99 relays), so this publishes exactly that snapshot. What it buys is that a
@@ -90,5 +90,5 @@ jobs:
           # The client reads ghproxy first for exactly that reason, so this is
           # best effort — a failed purge must not fail the run.
           curl -sS --max-time 20 \
-            "https://purge.jsdelivr.net/gh/hezhanleiok/xehn@pool/nodes.json" \
+            "https://purge.jsdelivr.net/gh/heibu01/xehn@pool/nodes.json" \
             || echo "purge failed, ghproxy still serves the fresh copy"
