@@ -186,7 +186,10 @@ jobs:
           done
 
           tar -C dist -czf "dist/XEHN-$LINUX_VERSION-linux-amd64.tar.gz" "XEHN-$LINUX_VERSION-linux-amd64"
-          sha256sum "dist/XEHN-$LINUX_VERSION-linux-amd64.tar.gz" > "dist/XEHN-$LINUX_VERSION-linux-amd64.tar.gz.sha256"
+          # Record only the file name, like the Windows sidecar: a "dist/" path
+          # would make `sha256sum -c` fail after downloading the asset.
+          hash=$(sha256sum "dist/XEHN-$LINUX_VERSION-linux-amd64.tar.gz" | awk '{print $1}')
+          echo "$hash  XEHN-$LINUX_VERSION-linux-amd64.tar.gz" > "dist/XEHN-$LINUX_VERSION-linux-amd64.tar.gz.sha256"
           ls -lh dist
 
       - uses: actions/upload-artifact@v7
