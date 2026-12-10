@@ -2,14 +2,10 @@ package core
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
+	"time"
 )
 
 // GeoDataReady is the gate the settings page uses to offer the "bypass
@@ -56,79 +52,26 @@ func TestGeoDataReady(t *testing.T) {
 	}
 }
 
-func TestParseSHA256Sum(t *testing.T) {
-	sum := strings.Repeat("ab", sha256.Size)
-	got, err := parseSHA256Sum(sum + "  geosite.dat\n")
-	if err != nil {
-		t.Fatalf("valid line: %v", err)
+// TestGeoPrimarySourceServesBothAssets is the one live check that the first
+// entry in geoDataSources actually delivers both databases from a mainland
+// link. It is skipped in -short mode (no network) but kept because the whole
+// point of the source list is that "the first source works without a tunnel".
+func TestGeoPrimarySourceServesBothAssets(t *testing.T) {
+	if testing.Short() {
+		t.Skip("network test")
 	}
-	if got != sum {
-		t.Fatalf("got %q, want %q", got, sum)
-	}
-
-	for _, bad := range []string{"", "abc  geoip.metadb", strings.Repeat("z", sha256.Size*2)} {
-		if _, err := parseSHA256Sum(bad); err == nil {
-			t.Fatalf("accepted malformed checksum %q", bad)
-		}
-	}
-}
-
-func TestFetchToFileVerifiesSHA256(t *testing.T) {
-	payload := []byte("plausible-database-payload")
-	sum := sha256.Sum256(payload)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write(payload)
-	}))
-	defer srv.Close()
-
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
 	dir := t.TempDir()
-	dst := filepath.Join(dir, "geosite.dat")
-	n, err := fetchToFile(context.Background(), srv.Client(), srv.URL, dst, 8, hex.EncodeToString(sum[:]))
-	if err != nil {
-		t.Fatalf("matching digest: %v", err)
-	}
-	if n != int64(len(payload)) {
-		t.Fatalf("copied %d bytes, want %d", n, len(payload))
-	}
-	got, err := os.ReadFile(dst)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(got) != string(payload) {
-		t.Fatal("downloaded content differs")
-	}
-
-	badDst := filepath.Join(dir, "geoip.metadb")
-	if _, err := fetchToFile(context.Background(), srv.Client(), srv.URL, badDst, 8, strings.Repeat("0", sha256.Size*2)); err == nil {
-		t.Fatal("mismatched digest was accepted")
-	}
-	for _, name := range []string{badDst, badDst + ".part"} {
-		if _, err := os.Stat(name); !os.IsNotExist(err) {
-			t.Fatalf("%s should have been removed", name)
+	client := GeoHTTPClient("")
+	for _, a := range geoAssets {
+		dst := filepath.Join(dir, a.Name)
+		n, err := fetchToFile(ctx, client, geoDataSources[0].URL(a.Name), dst, a.Min)
+		if err != nil {
+			t.Fatalf("%s from %s: %v", a.Name, geoDataSources[0].Label, err)
 		}
-	}
-}
-
-func TestFetchGeoDigest(t *testing.T) {
-	sum := strings.Repeat("cd", sha256.Size)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/geosite.dat.sha256sum" {
-			_, _ = w.Write([]byte(sum + "  geosite.dat\n"))
-			return
+		if n < a.Min {
+			t.Fatalf("%s: got %d bytes, below floor %d", a.Name, n, a.Min)
 		}
-		http.NotFound(w, r)
-	}))
-	defer srv.Close()
-
-	got, err := fetchGeoDigest(context.Background(), srv.Client(), srv.URL+"/geosite.dat.sha256sum")
-	if err != nil {
-		t.Fatalf("sidecar: %v", err)
-	}
-	if got != sum {
-		t.Fatalf("got %q, want %q", got, sum)
-	}
-
-	if _, err := fetchGeoDigest(context.Background(), srv.Client(), srv.URL+"/missing.sha256sum"); err == nil {
-		t.Fatal("missing sidecar was accepted")
 	}
 }
