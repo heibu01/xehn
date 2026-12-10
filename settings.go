@@ -196,18 +196,18 @@ const settingsName = "settings.json"
 
 func defaultSettings() clientSettings {
 	return clientSettings{
-		Theme:        themeLight,
-		Lang:         langZH,
-		Proto:        protoAWG,
-		OuterProto:   protoWG,
-		InnerProto:   protoWG,
-		AutoRepair:   true,
-		MixedPort:    core.DefaultMixedPort,
-		APIPort:      core.DefaultAPIPort,
-		CaptureMode:  captureProxy,
-		IPFamily:     famV4,
-		TimeoutSec:   2,
-		DNSLeak:      true,
+		Theme:       themeLight,
+		Lang:        langZH,
+		Proto:       protoAWG,
+		OuterProto:  protoWG,
+		InnerProto:  protoWG,
+		AutoRepair:  true,
+		MixedPort:   core.DefaultMixedPort,
+		APIPort:     core.DefaultAPIPort,
+		CaptureMode: captureProxy,
+		IPFamily:    famV4,
+		TimeoutSec:  2,
+		DNSLeak:     true,
 		// Global by default. The shipped rule set is the one that sends every
 		// domain through the exit; 自定义 was the default before and it silently
 		// ran on whatever the rule editor happened to contain, which on a fresh

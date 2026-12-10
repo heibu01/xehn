@@ -175,7 +175,7 @@ var commands = []command{
 	},
 	{
 		name:  "list",
-		brief: "show cached scan results",		intro: []string{
+		brief: "show cached scan results", intro: []string{
 			"Lists every cached endpoint from the last scan of this protocol,",
 			"newest scan first. Use -p to pick the protocol.",
 		},
