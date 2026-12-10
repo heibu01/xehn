@@ -200,6 +200,88 @@ jobs:
             dist/XEHN-*.tar.gz.sha256
           if-no-files-found: error
 
+  linux-desktop:
+    name: Linux desktop tarball (GTK3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      MIHOMO_VERSION: v1.19.33
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'release' && github.event.release.tag_name || github.ref }}
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install GTK3 headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-3-dev
+
+      - name: Vet and compile-check the desktop build
+        run: |
+          go vet -tags desktop ./...
+          go test -tags desktop -run '^$' ./...
+
+      - name: Resolve version
+        run: |
+          TAG='${{ github.event.release.tag_name || inputs.tag }}'
+          if [ -n "$TAG" ]; then
+            VER=${TAG#v}
+          else
+            VER="0.0.0-ci.$GITHUB_RUN_NUMBER"
+          fi
+          echo "LINUX_VERSION=$VER" >> "$GITHUB_ENV"
+
+      - name: Build the desktop binary
+        run: |
+          stamp=$(date -u +%Y%m%d-%H%M)
+          CGO_ENABLED=1 go build -tags desktop -trimpath \
+            -ldflags "-s -w -X main.version=$LINUX_VERSION -X main.windowsGUIBuild=0 -X main.buildStamp=$stamp -X github.com/xhwarp/warp-client/internal/core.BundledCoreVersion=$MIHOMO_VERSION" \
+            -o /tmp/xehn-desktop .
+
+      - name: Assemble the desktop tarball
+        run: |
+          set -euo pipefail
+          root="dist/XEHN-$LINUX_VERSION-linux-amd64-desktop"
+          mkdir -p "$root/core" "$root/licenses" "$root/share/icons/hicolor/256x256/apps"
+          cp /tmp/xehn-desktop "$root/xehn"
+          cp README-linux-desktop.txt "$root/README.txt"
+          cp XEHN.desktop "$root/XEHN.desktop"
+          chmod +x "$root/XEHN.desktop"
+          cp THIRD_PARTY_NOTICES.md "$root/"
+          cp third_party/GPL-3.0.txt "$root/licenses/"
+          cp assets/logo.png "$root/share/icons/hicolor/256x256/apps/xehn.png"
+
+          core_url="https://github.com/MetaCubeX/mihomo/releases/download/$MIHOMO_VERSION"
+          curl -fsSL "$core_url/mihomo-linux-amd64-compatible-$MIHOMO_VERSION.gz" -o /tmp/mihomo.gz
+          gzip -dc /tmp/mihomo.gz > "$root/core/mihomo"
+          chmod +x "$root/core/mihomo"
+
+          geo_url="https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest"
+          for f in geosite.dat geoip.metadb; do
+            curl -fsSL "$geo_url/$f" -o "$root/core/$f"
+            curl -fsSL "$geo_url/$f.sha256sum" -o "$root/core/$f.sha256sum"
+            (cd "$root/core" && sha256sum -c "$f.sha256sum")
+            rm "$root/core/$f.sha256sum"
+          done
+
+          tar -C dist -czf "dist/XEHN-$LINUX_VERSION-linux-amd64-desktop.tar.gz" "XEHN-$LINUX_VERSION-linux-amd64-desktop"
+          hash=$(sha256sum "dist/XEHN-$LINUX_VERSION-linux-amd64-desktop.tar.gz" | awk '{print $1}')
+          echo "$hash  XEHN-$LINUX_VERSION-linux-amd64-desktop.tar.gz" > "dist/XEHN-$LINUX_VERSION-linux-amd64-desktop.tar.gz.sha256"
+          ls -lh dist
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-desktop-tar
+          path: |
+            dist/XEHN-*-desktop.tar.gz
+            dist/XEHN-*-desktop.tar.gz.sha256
+          if-no-files-found: error
+
   android:
     name: Android APK
     runs-on: windows-latest
@@ -268,7 +350,7 @@ jobs:
 
   publish:
     name: Attach all builds to one release
-    needs: [windows, linux, android]
+    needs: [windows, linux, linux-desktop, android]
     if: ${{ github.event_name == 'release' || inputs.build_only != true }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -310,8 +392,10 @@ jobs:
           WIN_VER=$(echo "$TAG" | sed 's/^v//')
           ANDROID_VER=$(grep -m1 'versionName' android-meta/app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
           WIN_SHA=$(sha256sum dist/XEHN-*.zip | awk '{print $1}')
-          LINUX=$(basename dist/XEHN-*.tar.gz)
+          LINUX=$(basename dist/XEHN-*-linux-amd64.tar.gz)
           LINUX_SHA=$(sha256sum "dist/$LINUX" | awk '{print $1}')
+          DESKTOP=$(basename dist/XEHN-*-linux-amd64-desktop.tar.gz)
+          DESKTOP_SHA=$(sha256sum "dist/$DESKTOP" | awk '{print $1}')
           APK=$(basename dist/xehn-*.apk)
           APK_SHA=$(sha256sum "dist/$APK" | awk '{print $1}')
 
@@ -337,10 +421,17 @@ jobs:
             echo
             echo "## Linux · amd64"
             echo
-            echo "适用于 Xubuntu 26.04 / Ubuntu 26.04 及同类 x86_64 发行版（静态构建）。"
+            echo "适用于 Xubuntu 26.04 / Ubuntu 26.04 及同类 x86_64 发行版（静态构建，命令行）。"
             echo
             echo "- Asset: \`$LINUX\`"
             echo "- SHA-256: \`$LINUX_SHA\`"
+            echo
+            echo "## Linux 桌面版 · amd64 (GTK3)"
+            echo
+            echo "与 Windows 图形界面功能一致的 GTK3 桌面客户端；需要 libgtk-3-0（Xubuntu 默认已带）。"
+            echo
+            echo "- Asset: \`$DESKTOP\`"
+            echo "- SHA-256: \`$DESKTOP_SHA\`"
             echo
             echo "## Android · $ANDROID_VER"
             echo

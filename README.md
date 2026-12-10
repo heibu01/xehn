@@ -1,7 +1,7 @@
 # XEHN
 
-A Windows client for Cloudflare WARP that scans for the best endpoint and
-connects through it in one click — built on top of
+A Windows and Linux client for Cloudflare WARP that scans for the best endpoint
+and connects through it in one click — built on top of
 [`vernette/warpscout`](https://github.com/vernette/warpscout)'s scanning engine
 with an embedded Clash (mihomo) core for actual traffic routing.
 
@@ -17,6 +17,7 @@ This repository holds two largely separate clients. Pick by platform:
 | platform | branch | what you get |
 |----------|--------|--------------|
 | Windows | `main` (this branch) | Portable ZIP from Releases; unzip and run `xehn.exe` |
+| Linux | `main` (this branch) | CLI tarball (`XEHN-*-linux-amd64.tar.gz`) and a GTK3 desktop tarball (`XEHN-*-linux-amd64-desktop.tar.gz`) with the same pages as the Windows GUI |
 | Android | `xehn-android` | Kotlin/Compose app with a Go engine; see that branch's README for build and install notes |
 
 Issues and fixes are platform-specific: please say which platform and

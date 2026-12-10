@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=XEHN VPN Client
+Comment=Cloudflare WARP / 订阅节点桌面客户端
+Exec=@DIR@/xehn gui
+Icon=@DIR@/share/icons/hicolor/256x256/apps/xehn.png
+Terminal=false
+Categories=Network;Security;
+StartupWMClass=xehn

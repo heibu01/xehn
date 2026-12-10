@@ -193,7 +193,7 @@ func runConnectInner(ctx context.Context, opts options) error {
 	// here, before any account/scan work, so the user sees the real reason
 	// instead of a core that dies at startup with a driver error.
 	if opts.tunMode && !core.IsElevated() {
-		return fmt.Errorf("TUN 模式需要管理员权限：请以管理员身份重新运行本程序")
+		return fmt.Errorf("TUN 模式需要管理员/root 权限：Windows 请以管理员身份运行，Linux 请用 sudo 运行")
 	}
 	// Mode B: an imported Clash node is the first hop and WARP plays no part.
 	// This has to branch before the account/scan work below — a subscription

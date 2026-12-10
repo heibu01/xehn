@@ -41,7 +41,7 @@ func runConnectSubscription(ctx context.Context, opts options) error {
 		return fmt.Errorf("订阅模式没有可用节点：请先在「节点」页导入订阅链接或配置文件")
 	}
 	if opts.tunMode && !core.IsElevated() {
-		return fmt.Errorf("TUN 模式需要管理员权限：请以管理员身份重新运行本程序")
+		return fmt.Errorf("TUN 模式需要管理员/root 权限：Windows 请以管理员身份运行，Linux 请用 sudo 运行")
 	}
 	// The user picked a node; the endpoint speed gate exists to rotate WARP
 	// edges and would only turn a slow-but-working subscription node into a

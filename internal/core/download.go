@@ -3,6 +3,7 @@ package core
 import (
 	"archive/zip"
 	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -254,7 +255,9 @@ func matchingAsset(r release) (string, string, string, error) {
 	bestDigest := ""
 	for _, a := range r.Assets {
 		name := strings.ToLower(a.Name)
-		if !strings.Contains(name, needle) || !strings.HasSuffix(name, ".zip") {
+		// Windows ships a zip; Linux and macOS publish the binary as a .gz.
+		if !strings.Contains(name, needle) ||
+			(!strings.HasSuffix(name, ".zip") && !strings.HasSuffix(name, ".gz")) {
 			continue
 		}
 		score := 0
@@ -276,6 +279,38 @@ func matchingAsset(r release) (string, string, string, error) {
 	return "", "", "", fmt.Errorf("core: no %s asset in release %s (assets: %s)", needle, r.TagName, assetNames(r))
 }
 
+// unpackGzip installs the single executable from a .gz release asset (the
+// shape Linux and macOS mihomo releases use). The write is atomic for the same
+// reason as the zip path: a half-written binary must never be reported ready.
+func unpackGzip(data []byte, workDir string) error {
+	zr, err := gzip.NewReader(bytes.NewReader(data))
+	if err != nil {
+		return fmt.Errorf("core: gzip: %w", err)
+	}
+	defer zr.Close()
+	dst := CoreInDir(workDir)
+	tmp := dst + ".part"
+	out, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o755)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, io.LimitReader(zr, 512<<20)); err != nil {
+		out.Close()
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := out.Sync(); err != nil {
+		out.Close()
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := out.Close(); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return os.Rename(tmp, dst)
+}
+
 func assetNames(r release) string {
 	names := make([]string, 0, len(r.Assets))
 	for _, a := range r.Assets {
@@ -292,6 +327,10 @@ func assetNames(r release) string {
 // interrupted; isExecutable used to accept that file, and the next launch
 // failed at `mihomo -t` with a misleading "core cannot parse this protocol".
 func unpackArchive(data []byte, workDir string) error {
+	// Linux/macOS releases are a single gzipped executable, not a zip.
+	if len(data) > 2 && data[0] == 0x1f && data[1] == 0x8b {
+		return unpackGzip(data, workDir)
+	}
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		return err

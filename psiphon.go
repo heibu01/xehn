@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -87,11 +88,20 @@ func resolvePsiphonExe(opts options, cDir string) (string, error) {
 		}
 		return "", fmt.Errorf("psiphon: PSIPHON_EXE %s is not an executable", e)
 	}
-	cand := filepath.Join(cDir, "psiphon.exe")
-	if isExecutableFile(cand) {
-		return cand, nil
+	// Linux/macOS builds carry no .exe suffix; check the platform-native name
+	// first and keep the Windows spelling as a fallback (a user may have
+	// renamed a portable build).
+	names := []string{"psiphon.exe", "psiphon"}
+	if runtime.GOOS != "windows" {
+		names = []string{"psiphon", "psiphon.exe"}
 	}
-	return "", fmt.Errorf("psiphon executable not found: place psiphon.exe in %s, set --psiphon-exe, or set PSIPHON_EXE", cDir)
+	for _, n := range names {
+		cand := filepath.Join(cDir, n)
+		if isExecutableFile(cand) {
+			return cand, nil
+		}
+	}
+	return "", fmt.Errorf("psiphon executable not found: place psiphon (or psiphon.exe) in %s, set --psiphon-exe, or set PSIPHON_EXE", cDir)
 }
 
 func isExecutableFile(p string) bool {
