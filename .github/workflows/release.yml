@@ -239,9 +239,25 @@ jobs:
       - name: Build the desktop binary
         run: |
           stamp=$(date -u +%Y%m%d-%H%M)
+          # The GTK desktop build is the only CGO target. Newer Ubuntu images
+          # default GCC to x86-64-v3, which aborts at startup on older laptops
+          # (e.g. Sandy Bridge i5-2540M) with "CPU ISA level is lower than
+          # required". Pin the C side to the baseline ISA; the Go side already
+          # defaults to GOAMD64=v1.
+          export GOAMD64=v1
+          export CGO_CFLAGS="-O2 -march=x86-64 -mtune=generic"
+          export CGO_CXXFLAGS="$CGO_CFLAGS"
           CGO_ENABLED=1 go build -tags desktop -trimpath \
             -ldflags "-s -w -X main.version=$LINUX_VERSION -X main.windowsGUIBuild=0 -X main.buildStamp=$stamp -X github.com/xhwarp/warp-client/internal/core.BundledCoreVersion=$MIHOMO_VERSION" \
             -o /tmp/xehn-desktop .
+
+      - name: Verify the desktop binary runs on x86-64-v2 CPUs
+        run: |
+          readelf -n /tmp/xehn-desktop | grep -A2 'gnu.property' || true
+          if readelf -n /tmp/xehn-desktop | grep -Eq 'x86-64-v[2-4]'; then
+            echo "::error::desktop binary requires x86-64-v2+; keep CGO_CFLAGS at -march=x86-64"
+            exit 1
+          fi
 
       - name: Assemble the desktop tarball
         run: |

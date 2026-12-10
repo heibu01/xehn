@@ -29,6 +29,9 @@
 
     sudo apt install libgtk-3-0
 
+  兼容性：程序按 x86-64 基线构建，不要求 AVX2；Sandy Bridge
+  （如 i5-2540M）等只支持 x86-64-v2 的老机器也能运行。
+
 【快速开始】
 
   1. 解压：
