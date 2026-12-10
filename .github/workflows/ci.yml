@@ -59,8 +59,13 @@ jobs:
           CGO_ENABLED: "0"
         run: go vet -unsafeptr=false ./...
 
+      # -short skips the tests that read live external data (the VPN Gate pool
+      # snapshot and the geo primary source). Their freshness depends on
+      # scheduled publishers, not on this commit, so gating every push on them
+      # turns a stale CDN copy into a red build. The pool publisher validates
+      # its own output before pushing, and the release build re-runs the suite.
       - name: Test with race detector
-        run: go test -race ./...
+        run: go test -race -short ./...
 
       # Fail on vulnerabilities that are reachable from this code. The version
       # is pinned so a new govulncheck release cannot change the gate on its own.
