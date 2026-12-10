@@ -2,6 +2,8 @@ package core
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -321,12 +323,27 @@ func downloadGeoAssetsFrom(ctx context.Context, client *http.Client, dir, prefer
 			order = append(order, s)
 		}
 	}
+	// Publish an official SHA-256 alongside each asset. Fetch it from the
+	// canonical github URL once per asset and verify the mirrored copy against
+	// it. This is best effort: github is unreachable from plenty of mainland
+	// links, and a mirror must still be usable then, so a missing sidecar only
+	// drops this extra layer (the size floor, Content-Length and the core's
+	// parse check still run).
+	digests := make(map[string]string, len(geoAssets))
+	for _, a := range geoAssets {
+		sum, derr := fetchGeoDigest(ctx, client, geoDataPath+a.Name)
+		if derr != nil {
+			logf(fmt.Sprintf("未取得 %s 的官方校验和，跳过 SHA-256 校验（%v）", a.Name, derr))
+			continue
+		}
+		digests[a.Name] = sum
+	}
 	for _, src := range order {
 		ok := true
 		for _, a := range geoAssets {
 			dst := filepath.Join(dir, a.Name)
 			logf(fmt.Sprintf("下载 %s（%s）…", a.Name, src.Label))
-			n, err := fetchToFile(ctx, client, src.URL(a.Name), dst, a.Min)
+			n, err := fetchToFile(ctx, client, src.URL(a.Name), dst, a.Min, digests[a.Name])
 			if err != nil {
 				lastErr = fmt.Errorf("%s 经 %s: %w", a.Name, src.Label, err)
 				ok = false
@@ -357,7 +374,8 @@ func downloadGeoAssetsFrom(ctx context.Context, client *http.Client, dir, prefer
 
 // fetchToFile streams url into dst through a .part file, so an interrupted
 // download never leaves a half-written database where mihomo would read it.
-func fetchToFile(ctx context.Context, client *http.Client, url, dst string, min int64) (int64, error) {
+// want, when non-empty, is the expected lowercase hex SHA-256.
+func fetchToFile(ctx context.Context, client *http.Client, url, dst string, min int64, want string) (int64, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return 0, err
@@ -377,7 +395,8 @@ func fetchToFile(ctx context.Context, client *http.Client, url, dst string, min 
 	if err != nil {
 		return 0, err
 	}
-	n, copyErr := io.Copy(f, resp.Body)
+	hasher := sha256.New()
+	n, copyErr := io.Copy(io.MultiWriter(f, hasher), resp.Body)
 	closeErr := f.Close()
 	if copyErr != nil {
 		os.Remove(tmp)
@@ -408,9 +427,60 @@ func fetchToFile(ctx context.Context, client *http.Client, url, dst string, min 
 		os.Remove(tmp)
 		return n, fmt.Errorf("下载不完整：声明 %d 字节，实际 %d 字节", resp.ContentLength, n)
 	}
+	if want != "" {
+		if got := hex.EncodeToString(hasher.Sum(nil)); got != want {
+			os.Remove(tmp)
+			return n, fmt.Errorf("SHA-256 不匹配（期望 %s，实际 %s）", want, got)
+		}
+	}
 	if err := os.Rename(tmp, dst); err != nil {
 		os.Remove(tmp)
 		return n, err
 	}
 	return n, nil
+}
+
+// fetchGeoDigest downloads the ".sha256sum" sidecar next to url and returns the
+// lowercase hex digest of the file it describes. The canonical host is used, so
+// the digest verifies any mirror copy of the same release asset. Bounded to a
+// few seconds: when github is blocked this must not stall a mirror download.
+func fetchGeoDigest(ctx context.Context, client *http.Client, url string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url+".sha256sum", nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("User-Agent", "xehn")
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	if err != nil {
+		return "", err
+	}
+	return parseSHA256Sum(string(body))
+}
+
+// parseSHA256Sum extracts the digest from a sha256sum line such as
+// "4ab2867e…  geosite.dat". Only the hash is checked for shape; the file name
+// is ignored because mihomo renamed geoip.dat to geoip.metadb.
+func parseSHA256Sum(s string) (string, error) {
+	fields := strings.Fields(s)
+	if len(fields) == 0 {
+		return "", fmt.Errorf("校验和为空")
+	}
+	sum := strings.ToLower(fields[0])
+	if len(sum) != sha256.Size*2 {
+		return "", fmt.Errorf("校验和长度异常")
+	}
+	if _, err := hex.DecodeString(sum); err != nil {
+		return "", fmt.Errorf("校验和格式异常")
+	}
+	return sum, nil
 }
