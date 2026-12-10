@@ -529,14 +529,14 @@ func (g *linuxGUI) openVPNNodeDialog() {
 	lgButton(rrow, "刷新节点列表", func() {
 		g.log("正在获取 VPN Gate 节点列表…")
 		go func() {
-			fresh, err := vpnGateNodesFor(g.ctx, nil, protoRun{}, true)
+			fresh, src, err := g.fetchVPNGateForDialog()
 			g.idle(func() {
 				if err != nil || len(fresh) == 0 {
 					g.logErr("VPN Gate 节点获取失败: %v", err)
 					return
 				}
 				fill(fresh)
-				g.log("VPN Gate 节点：%d 个", len(fresh))
+				g.log("VPN Gate 节点：%d 个（来源：%s）", len(fresh), src)
 			})
 		}()
 	})
@@ -572,6 +572,78 @@ func (g *linuxGUI) openVPNNodeDialog() {
 		}
 	}
 	dlg.Destroy()
+}
+
+// fetchVPNGateForDialog refreshes the VPN Gate pool for the OpenVPN picker.
+// A direct fetch alone is not enough: vpngate.net is blocked on the networks
+// this client targets, which is why the picker used to come back empty even
+// while a tunnel was up. Try the routes in the order the Windows picker uses:
+// direct, the live tunnel's mixed port, the subscription front, then a
+// throwaway WARP tunnel built from the cached scan.
+func (g *linuxGUI) fetchVPNGateForDialog() ([]vpnGateNode, string, error) {
+	var firstErr error
+	if raw, err := fetchVPNGateDirect(g.ctx); err == nil {
+		if nodes := parseVPNGateCSV(raw); len(nodes) > 0 {
+			saveVPNGateCache(nodes)
+			return nodes, "直连", nil
+		}
+		firstErr = fmt.Errorf("VPN Gate 返回的列表为空")
+	} else {
+		firstErr = err
+	}
+
+	// A running session already has a verified route; refresh through its
+	// mixed port before building anything new.
+	if st, err := loadState(); err == nil && st.Connected && st.MixedPort > 0 {
+		if raw, perr := fetchVPNGateViaProxy(g.ctx, st.MixedPort); perr == nil {
+			if nodes := parseVPNGateCSV(raw); len(nodes) > 0 {
+				saveVPNGateCache(nodes)
+				return nodes, "本机代理", nil
+			}
+		}
+	}
+
+	// Subscription mode has no WARP underlay by design; use its own first hop.
+	if g.set.ConnMode == "subscription" {
+		for _, front := range subscriptionFronts(g.set) {
+			if nodes, err := fetchVPNGateViaSubscription(g.ctx, g.set.CustomProxies, front); err == nil && len(nodes) > 0 {
+				saveVPNGateCache(nodes)
+				return nodes, "订阅节点", nil
+			}
+		}
+	}
+
+	underlay := g.set.Proto
+	if protoChained(underlay) {
+		underlay = protoAWG
+	}
+	switch underlay {
+	case protoWG, protoAWG, protoMASQUE, protoMASQUEH2:
+	default:
+		underlay = protoAWG
+	}
+	var results []cachedEndpoint
+	if cs, ok := cachedScanFor(underlay, scanFamilyV6()); ok {
+		results = cs.Results
+	}
+	if len(results) > 0 {
+		opts := defaultConnectOptions(underlay, false, false)
+		if err := ensureAccount(g.ctx, opts); err == nil {
+			prefer := g.set.Pin
+			if st, err := loadState(); err == nil && st.Endpoint != "" && prefer == "" && st.Proto == underlay {
+				prefer = st.Endpoint
+			}
+			if nodes, err := fetchVPNGateNodesViaWARP(g.ctx, results, mustParseProto(underlay), prefer); err == nil && len(nodes) > 0 {
+				saveVPNGateCache(nodes)
+				return nodes, "WARP 隧道", nil
+			}
+		}
+	}
+
+	if firstErr == nil {
+		firstErr = fmt.Errorf("没有可用路由获取节点列表（请先连接或刷新 WARP 端点）")
+	}
+	return nil, "", firstErr
 }
 
 // ---------------------------------------------------------------------------

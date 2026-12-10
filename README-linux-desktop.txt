@@ -23,6 +23,16 @@
   · 关于：版本、核心版本、控制码、远程控制检查、
     更新检查、第三方许可说明。
 
+【Psiphon 出口（可选，需自备组件）】
+
+  Psiphon 是外部出口组件，不随包分发。启用前把两个官方文件放进 core/：
+
+    core/psiphon         Linux 版 psiphon-tunnel-core 可执行文件（chmod +x）
+    core/client.config   Psiphon 官方 client.config 凭据
+
+  也可用环境变量 PSIPHON_EXE、PSIPHON_CONFIG 指向它们。缺少时连接会报
+  "psiphon executable not found" 或 "未找到官方 client.config"。
+
 【安装依赖】
 
   GTK3 运行时是唯一的系统依赖（Xubuntu 默认已带）：
