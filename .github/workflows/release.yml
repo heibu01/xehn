@@ -1,11 +1,12 @@
 name: Release
 
-# Publishes the Windows portable ZIP and the Android APK on one Release page,
-# each with its own version/changelog section and one SHA256SUMS.txt.
+# Publishes the Windows portable ZIP, the Linux amd64 tarball and the Android APK
+# on one Release page, each with its own version/changelog section and one
+# SHA256SUMS.txt.
 #
-# The two clients live on separate branches (main / xehn-android) and their
-# versions move independently, so this workflow takes the version from each
-# branch instead of assuming one tag covers both.
+# The clients live on separate branches (main / xehn-android) and their versions
+# move independently, so this workflow takes the version from each branch
+# instead of assuming one tag covers both.
 #
 # Re-running: use "Re-run failed jobs", not a full re-run. A full re-run rebuilds
 # xehn.exe and changes its SHA-256, which resets the Microsoft SmartScreen
@@ -118,6 +119,84 @@ jobs:
             dist/XEHN-*.zip.sha256
           if-no-files-found: error
 
+  linux:
+    name: Linux amd64 tarball
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # Same core version as the Windows job; it is injected as
+      # BundledCoreVersion and shipped as core/mihomo.
+      MIHOMO_VERSION: v1.19.33
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'release' && github.event.release.tag_name || github.ref }}
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Vet and test
+        run: |
+          go vet ./...
+          go test ./...
+
+      - name: Resolve version
+        run: |
+          TAG='${{ github.event.release.tag_name || inputs.tag }}'
+          if [ -n "$TAG" ]; then
+            VER=${TAG#v}
+          else
+            VER="0.0.0-ci.$GITHUB_RUN_NUMBER"
+          fi
+          echo "LINUX_VERSION=$VER" >> "$GITHUB_ENV"
+
+      - name: Build the Linux binary
+        run: |
+          stamp=$(date -u +%Y%m%d-%H%M)
+          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath \
+            -ldflags "-s -w -X main.version=$LINUX_VERSION -X main.windowsGUIBuild=0 -X main.buildStamp=$stamp -X github.com/xhwarp/warp-client/internal/core.BundledCoreVersion=$MIHOMO_VERSION" \
+            -o /tmp/xehn .
+
+      # A static Go binary runs on Xubuntu/Ubuntu 26.04 and any other x86_64
+      # glibc distribution. The "compatible" core build avoids requiring a
+      # recent x86-64 microarchitecture level.
+      - name: Assemble the portable tarball
+        run: |
+          set -euo pipefail
+          root="dist/XEHN-$LINUX_VERSION-linux-amd64"
+          mkdir -p "$root/core" "$root/licenses"
+          cp /tmp/xehn "$root/xehn"
+          cp README-linux.txt "$root/README.txt"
+          cp THIRD_PARTY_NOTICES.md "$root/"
+          cp third_party/GPL-3.0.txt "$root/licenses/"
+
+          core_url="https://github.com/MetaCubeX/mihomo/releases/download/$MIHOMO_VERSION"
+          curl -fsSL "$core_url/mihomo-linux-amd64-compatible-$MIHOMO_VERSION.gz" -o /tmp/mihomo.gz
+          gzip -dc /tmp/mihomo.gz > "$root/core/mihomo"
+          chmod +x "$root/core/mihomo"
+
+          geo_url="https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest"
+          for f in geosite.dat geoip.metadb; do
+            curl -fsSL "$geo_url/$f" -o "$root/core/$f"
+            curl -fsSL "$geo_url/$f.sha256sum" -o "$root/core/$f.sha256sum"
+            (cd "$root/core" && sha256sum -c "$f.sha256sum")
+            rm "$root/core/$f.sha256sum"
+          done
+
+          tar -C dist -czf "dist/XEHN-$LINUX_VERSION-linux-amd64.tar.gz" "XEHN-$LINUX_VERSION-linux-amd64"
+          sha256sum "dist/XEHN-$LINUX_VERSION-linux-amd64.tar.gz" > "dist/XEHN-$LINUX_VERSION-linux-amd64.tar.gz.sha256"
+          ls -lh dist
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-tar
+          path: |
+            dist/XEHN-*.tar.gz
+            dist/XEHN-*.tar.gz.sha256
+          if-no-files-found: error
+
   android:
     name: Android APK
     runs-on: windows-latest
@@ -185,8 +264,8 @@ jobs:
           if-no-files-found: error
 
   publish:
-    name: Attach both builds to one release
-    needs: [windows, android]
+    name: Attach all builds to one release
+    needs: [windows, linux, android]
     if: ${{ github.event_name == 'release' || inputs.build_only != true }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -212,7 +291,7 @@ jobs:
         run: |
           cd dist
           rm -f SHA256SUMS.txt
-          for f in XEHN-*.zip xehn-*.apk; do
+          for f in XEHN-*.zip XEHN-*.tar.gz xehn-*.apk; do
             [ -f "$f" ] || { echo "missing asset: $f"; exit 1; }
             sha256sum "$f" >> SHA256SUMS.txt
           done
@@ -228,6 +307,8 @@ jobs:
           WIN_VER=$(echo "$TAG" | sed 's/^v//')
           ANDROID_VER=$(grep -m1 'versionName' android-meta/app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
           WIN_SHA=$(sha256sum dist/XEHN-*.zip | awk '{print $1}')
+          LINUX=$(basename dist/XEHN-*.tar.gz)
+          LINUX_SHA=$(sha256sum "dist/$LINUX" | awk '{print $1}')
           APK=$(basename dist/xehn-*.apk)
           APK_SHA=$(sha256sum "dist/$APK" | awk '{print $1}')
 
@@ -251,6 +332,13 @@ jobs:
             echo "- Asset: \`$(basename dist/XEHN-*.zip)\`"
             echo "- SHA-256: \`$WIN_SHA\`"
             echo
+            echo "## Linux · amd64"
+            echo
+            echo "适用于 Xubuntu 26.04 / Ubuntu 26.04 及同类 x86_64 发行版（静态构建）。"
+            echo
+            echo "- Asset: \`$LINUX\`"
+            echo "- SHA-256: \`$LINUX_SHA\`"
+            echo
             echo "## Android · $ANDROID_VER"
             echo
             echo "${ANDROID_NOTES:-- No Android changelog entry found.}"
@@ -260,5 +348,5 @@ jobs:
           } > release-body.md
           cat release-body.md
 
-          gh release upload "$TAG" dist/XEHN-*.zip dist/xehn-*.apk dist/SHA256SUMS.txt --clobber
+          gh release upload "$TAG" dist/XEHN-*.zip dist/XEHN-*.tar.gz dist/xehn-*.apk dist/SHA256SUMS.txt --clobber
           gh release edit "$TAG" --notes-file release-body.md
