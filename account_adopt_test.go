@@ -25,12 +25,16 @@ func writeTestAccount(t *testing.T, path string) {
 	}
 }
 
-// isolateConfigDir points %APPDATA% (os.UserConfigDir on Windows) at a temp dir
-// so the backup location is per-test and never touches the real profile.
+// isolateConfigDir points the platform config dir at a temp dir so the backup
+// location is per-test and never touches the real profile. os.UserConfigDir is
+// %APPDATA% on Windows, $XDG_CONFIG_HOME (or ~/.config) on Linux and
+// ~/Library/Application Support on macOS, so every spelling is overridden.
 func isolateConfigDir(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("APPDATA", dir)
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("HOME", dir)
 	t.Setenv("WARP_CLIENT_HOME", "")
 	return dir
 }

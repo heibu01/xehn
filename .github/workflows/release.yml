@@ -57,7 +57,10 @@ jobs:
         run: |
           go vet -unsafeptr=false ./...
           if ($LASTEXITCODE -ne 0) { throw 'go vet failed' }
-          go test ./...
+          # -short skips the tests that fetch the published pool / geo assets
+          # from GitHub; they are external-network smoke tests and a slow
+          # mirror must not block a release build.
+          go test -short ./...
           if ($LASTEXITCODE -ne 0) { throw 'go test failed' }
 
       - name: Install rsrc (manifest/icon embedding)
@@ -140,7 +143,8 @@ jobs:
       - name: Vet and test
         run: |
           go vet ./...
-          go test ./...
+          # See the Windows job: -short drops the external-network smoke tests.
+          go test -short ./...
 
       - name: Resolve version
         run: |
