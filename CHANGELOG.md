@@ -5,6 +5,17 @@
 
 ---
 
+## 0.2.116
+
+- 与桌面端 v1.2.6 统一发布，仅重新打包，相对 0.2.115 **无功能性改动**。
+- 上游 `xehn-android` 分支 0.2.113 / 0.2.114 的订阅模式优化（mihomo TUN +
+  Psiphon SOCKS 池、OpenVPN mips+BBR、UDP/429 探测）在 0.2.115 已全部包含；
+  本轮把上游历史并入本分支（`merge: absorb upstream xehn-android history`），
+  之后可直接合并上游，不再出现 unrelated histories。
+- versionCode 118 → 119：按仓库规矩递增，避免覆盖安装时启动器沿用旧图标。
+
+---
+
 ## 0.2.115
 
 - 设置新增「放行 QUIC / UDP」开关（默认关）。订阅模式出口不支持 UDP 时，

@@ -5,7 +5,7 @@
 
 - 仓库：<https://github.com/heibu01/xehn/tree/xehn-android>（Fork；上游：<https://github.com/hezhanleiok/xehn/tree/xehn-android>）
 - 分支：`xehn-android`
-- 当前版本：**0.2.115**（versionCode 118）
+- 当前版本：**0.2.116**（versionCode 119）
 - 最低系统：Android 8.0（API 24），支持 arm64-v8a / armeabi-v7a
 
 > 本项目只做网络转发实验，不提供任何账号或订阅。使用前请自行确认当地法律法规。
