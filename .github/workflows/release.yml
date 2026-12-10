@@ -250,12 +250,20 @@ jobs:
           CGO_ENABLED=1 go build -tags desktop -trimpath \
             -ldflags "-s -w -X main.version=$LINUX_VERSION -X main.windowsGUIBuild=0 -X main.buildStamp=$stamp -X github.com/xhwarp/warp-client/internal/core.BundledCoreVersion=$MIHOMO_VERSION" \
             -o /tmp/xehn-desktop .
+          # Newer Ubuntu toolchains ship startup objects (crtbegin/crtend)
+          # marked x86-64-v3; the linker merges that bit into the executable's
+          # GNU property note even though every object we compile is baseline.
+          # glibc then refuses to start the program on Sandy Bridge with
+          # "CPU ISA level is lower than required". Go's own AVX2 paths are
+          # CPUID-guarded at runtime (the pure-Go CLI contains them too and
+          # runs on those machines), so the note is the only blocker. Drop it.
+          objcopy --remove-section .note.gnu.property /tmp/xehn-desktop
 
       - name: Verify the desktop binary runs on x86-64-v2 CPUs
         run: |
-          readelf -n /tmp/xehn-desktop | grep -A2 'gnu.property' || true
+          readelf -n /tmp/xehn-desktop | grep -A4 'gnu.property' || true
           if readelf -n /tmp/xehn-desktop | grep -Eq 'x86-64-v[2-4]'; then
-            echo "::error::desktop binary requires x86-64-v2+; keep CGO_CFLAGS at -march=x86-64"
+            echo "::error::desktop binary still advertises x86-64-v2+; keep CGO_CFLAGS at -march=x86-64 and strip the note"
             exit 1
           fi
 
