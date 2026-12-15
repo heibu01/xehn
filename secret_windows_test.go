@@ -18,7 +18,10 @@ func TestEncryptStoredUsesDPAPIOnWindows(t *testing.T) {
 	if !strings.HasPrefix(string(enc), secretMagic) {
 		t.Fatalf("encrypted file is missing the magic prefix: %q", enc[:min(len(enc), 40)])
 	}
-	if strings.Contains(string(enc), "secret") {
+	// Assert on "private_key", not "secret": the magic prefix literally
+	// contains the word "secret", while the underscore cannot appear in the
+	// base64 payload, so this can only pass if the plaintext is really gone.
+	if strings.Contains(string(enc), "private_key") {
 		t.Fatalf("ciphertext still contains the plaintext")
 	}
 	got, err := decryptStored(enc)
