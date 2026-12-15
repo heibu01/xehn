@@ -64,9 +64,6 @@
 1. **订阅 URL 强制 HTTPS**：`engine/subout/subscription.go` 的 `Fetch` 不校验 scheme，用户导入 `http://` 订阅时 `?token=` 会明文上网（内置源 `subBase` 已硬编码 https，可不受此限）。
 2. **日志脱敏**：`VpnLog.kt` 把每行日志写入 `filesDir/logs/vpn.log` 并镜像到 logcat（tag `XEHN`），支持「分享日志」导出；而 `OnLog` 与返回给 Kotlin 的 JSON `error` 字段均未脱敏 —— 订阅拉取失败时 Go 的 http 错误会把完整 URL（含 `?token=`）带进去。可参考 main 分支 `redact.go` 的做法：保留 scheme/host/path，丢弃 userinfo/query/fragment，再兜一遍裸 `token=`/`password=` 片段。
 
-3. **一键清理日志（2026-12-15 用户提出）**：功能已存在，但入口不够直接 —— 设置页「清空日志」行（`app/.../ui/SettingsScreen.kt:516`）→ 二次确认弹窗（`:600`）→ `EngineBridge.clearLogs()`（`EngineBridge.kt:893`，同时清环形缓冲并调 `VpnLog.clear()` 删除 `vpn.log` / `crash.log`）。下次改安卓时要确认是否把入口做成真正的一键：例如在日志面板上直接放清除按钮，或去掉确认步骤。
-
-
 ## 版本与发布
 
 - 版本号来自 **release tag**，仓库里没有版本常量文件；`main.version` 由 CI 用 `-ldflags -X` 注入。
