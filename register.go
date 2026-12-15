@@ -75,7 +75,7 @@ func generateKeypair() (privB64, pubB64 string, err error) {
 }
 
 func loadAccount(path string) (account, error) {
-	data, err := os.ReadFile(path)
+	data, err := readSecretFile(path)
 	if err != nil {
 		return account{}, err
 	}
@@ -108,7 +108,7 @@ func saveAccount(path string, a account) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(path, data, 0600); err != nil {
+	if err := writeAccountFile(path, data); err != nil {
 		return err
 	}
 	// Keep the version-independent copy in step, so the next upgrade into a new

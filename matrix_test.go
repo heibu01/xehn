@@ -104,13 +104,19 @@ func TestConfigMatrix(t *testing.T) {
 
 		// ---- TUN ----
 		if c.capture == captureTun {
-			for _, need := range []string{"tun:\n", "dns-hijack:", "auto-route: true"} {
+			for _, need := range []string{"tun:\n", "dns-hijack:", "auto-route: true", "strict-route: true"} {
 				if !strings.Contains(cfg, need) {
 					t.Errorf("%s: TUN session missing %q", name, need)
 				}
 			}
 		} else if strings.Contains(cfg, "dns-hijack:") {
 			t.Errorf("%s: system-proxy session must not render dns-hijack", name)
+		} else if strings.Contains(cfg, "strict-route:") {
+			// strict-route installs WFP/iptables/pf firewall blocks that only
+			// make sense with a TUN device; a system-proxy session must never
+			// trigger them, or a core crash would lock the host out of the
+			// network with no tunnel to carry traffic.
+			t.Errorf("%s: non-TUN session must not render strict-route", name)
 		}
 
 		// ---- DNS leak invariants (every mode with protection on) ----

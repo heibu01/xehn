@@ -5,9 +5,24 @@ package core
 import (
 	"errors"
 	"os/exec"
+	"syscall"
+	"time"
 )
 
 func hideConsole(*exec.Cmd) {}
+
+// gracefulStop arranges for the core to be asked to exit with SIGTERM before
+// it is killed, so mihomo can close the TUN and remove its strict-route
+// firewall rules (iptables/nftables on Linux, pf on macOS) instead of leaving
+// them behind after a SIGKILL and locking the host out of the network.
+func gracefulStop(cmd *exec.Cmd) {
+	cmd.Cancel = func() error {
+		return cmd.Process.Signal(syscall.SIGTERM)
+	}
+	// If the core ignores SIGTERM, Go sends os.Kill after this delay — the
+	// same backstop Core.Stop already applies, so teardown can never hang.
+	cmd.WaitDelay = 3 * time.Second
+}
 
 func spawnWatchdog(corePID int) {}
 

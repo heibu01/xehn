@@ -710,6 +710,62 @@ func checkHostSafe(ctx context.Context, host string) error {
 	return nil
 }
 
+// subTransport builds the HTTP transport for subscription fetches.
+//
+// proxyHost is the live session's mixed port ("127.0.0.1:PORT") or empty. When
+// non-empty the transport proxies through it and only the loopback proxy is
+// ever dialed; the SSRF blocklist in DialContext deliberately skips that hop.
+// When empty the fetch is direct and DialContext re-resolves the target at dial
+// time, re-checking it against the blocklist to defeat DNS rebinding. IPv4 is
+// preferred because some converter AAAA records point at unreachable edges that
+// answer with the gateway's 502 while the same domain's A record works.
+func subTransport(proxyHost string, timeout time.Duration) *http.Transport {
+	tr := &http.Transport{}
+	if proxyHost != "" {
+		proxyURL, _ := url.Parse("http://" + proxyHost)
+		tr.Proxy = func(*http.Request) (*url.URL, error) { return proxyURL, nil }
+	}
+	tr.DialContext = func(dctx context.Context, network, addr string) (net.Conn, error) {
+		// The proxy hop is loopback and must not be filtered; every other dial
+		// is a target host checkHostSafe already validated, re-checked here
+		// against a rebinding answer.
+		if proxyHost != "" && addr == proxyHost {
+			d := &net.Dialer{Timeout: timeout}
+			return d.DialContext(dctx, network, addr)
+		}
+		h, port, e := net.SplitHostPort(addr)
+		if e != nil {
+			return nil, e
+		}
+		ips, e := net.DefaultResolver.LookupIPAddr(dctx, h)
+		if e != nil {
+			return nil, e
+		}
+		var chosen, v6 net.IP
+		for _, ip := range ips {
+			if isBlockedIP(ip.IP) {
+				continue
+			}
+			if ip.IP.To4() != nil {
+				chosen = ip.IP
+				break
+			}
+			if v6 == nil {
+				v6 = ip.IP
+			}
+		}
+		if chosen == nil {
+			chosen = v6
+		}
+		if chosen == nil {
+			return nil, fmt.Errorf("fetch subscription: host %q has no allowed ip", h)
+		}
+		d := &net.Dialer{Timeout: timeout}
+		return d.DialContext(dctx, network, net.JoinHostPort(chosen.String(), port))
+	}
+	return tr
+}
+
 // FetchSubscription 仅允许 http/https，带超时、UA、2MB 限流与 SSRF 防护。
 func FetchSubscription(ctx context.Context, rawURL string, timeout time.Duration) ([]byte, error) {
 	if timeout <= 0 {
@@ -732,55 +788,16 @@ func FetchSubscription(ctx context.Context, rawURL string, timeout time.Duration
 		return nil, err
 	}
 
+	// A live session is the fail-closed route: the subscription URL carries the
+	// provider token, so with a tunnel up every fetch rides its mixed port and
+	// never dials the physical network. subTransport lets the loopback proxy hop
+	// through (the SSRF blocklist only gates target hosts); if the proxy is
+	// unreachable the request errors instead of falling back to a direct dial.
+	// Without a session the fetch stays direct.
+	proxyHost, _ := subProxyAddr()
 	client := &http.Client{
-		Timeout: timeout,
-		Transport: &http.Transport{
-			// A live subscription session is the one route that can reach a
-			// converter domain the local network blocks: mihomo's mixed port
-			// speaks HTTP CONNECT, so the same port works as an HTTP proxy.
-			// Without a session the fetch stays direct.
-			Proxy: func(*http.Request) (*url.URL, error) {
-				st, serr := loadState()
-				if serr != nil || !st.Connected || !st.SubMode || st.MixedPort <= 0 {
-					return nil, nil
-				}
-				return url.Parse(fmt.Sprintf("http://127.0.0.1:%d", st.MixedPort))
-			},
-			// 在真正拨号前重新解析并锁定到「已校验」的 IP，缓解 DNS rebinding。
-			// 优先 IPv4：一些转换服务的 AAAA 记录指向不可达节点，选到它会
-			// 直接拿到网关的 502，而同域名的 A 记录工作正常。
-			DialContext: func(dctx context.Context, network, addr string) (net.Conn, error) {
-				h, port, e := net.SplitHostPort(addr)
-				if e != nil {
-					return nil, e
-				}
-				ips, e := net.DefaultResolver.LookupIPAddr(dctx, h)
-				if e != nil {
-					return nil, e
-				}
-				var chosen, v6 net.IP
-				for _, ip := range ips {
-					if isBlockedIP(ip.IP) {
-						continue
-					}
-					if ip.IP.To4() != nil {
-						chosen = ip.IP
-						break
-					}
-					if v6 == nil {
-						v6 = ip.IP
-					}
-				}
-				if chosen == nil {
-					chosen = v6
-				}
-				if chosen == nil {
-					return nil, fmt.Errorf("fetch subscription: host %q has no allowed ip", h)
-				}
-				d := &net.Dialer{Timeout: timeout}
-				return d.DialContext(dctx, network, net.JoinHostPort(chosen.String(), port))
-			},
-		},
+		Timeout:   timeout,
+		Transport: subTransport(proxyHost, timeout),
 		CheckRedirect: func(r *http.Request, via []*http.Request) error {
 			if len(via) >= 5 {
 				return fmt.Errorf("fetch subscription: too many redirects")

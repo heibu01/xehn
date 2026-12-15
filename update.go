@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -64,22 +65,71 @@ func verifyUpdateDigestHex(got, digest string) error {
 }
 
 type releaseInfo struct {
-	Tag    string         `json:"tag_name"`
-	Assets []releaseAsset `json:"assets"`
+	Tag        string         `json:"tag_name"`
+	Draft      bool           `json:"draft"`
+	Prerelease bool           `json:"prerelease"`
+	Assets     []releaseAsset `json:"assets"`
 }
 
 // Version is the tag without its leading v, which is what the version
 // comparison speaks.
 func (r *releaseInfo) Version() string { return strings.TrimPrefix(r.Tag, "v") }
 
+// updateAllowedHosts is every host a release asset may be downloaded from. The
+// API response gives us the URL; if it ever points anywhere else (a tampered
+// answer, or a publisher mistake) the download is refused rather than followed.
+var updateAllowedHosts = map[string]bool{
+	"github.com":                    true,
+	"objects.githubusercontent.com": true,
+}
+
+// updateAssetURLTrusted rejects an asset URL that is not HTTPS or that targets
+// a host outside updateAllowedHosts.
+func updateAssetURLTrusted(rawURL string) error {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return fmt.Errorf("更新包地址无法解析：%w", err)
+	}
+	if u.Scheme != "https" {
+		return fmt.Errorf("更新包地址不是 HTTPS：%s", u.Redacted())
+	}
+	if !updateAllowedHosts[strings.ToLower(u.Hostname())] {
+		return fmt.Errorf("更新包地址指向未授权主机：%s", u.Hostname())
+	}
+	return nil
+}
+
+// validateRelease rejects anything that is not a stable published release.
+// /releases/latest already filters drafts and prereleases server-side, but a
+// self-update replaces the running program, so the client re-checks the flags
+// rather than trusting the endpoint to keep doing so.
+func validateRelease(rel *releaseInfo) error {
+	if rel.Tag == "" {
+		return fmt.Errorf("发布页没有返回版本号")
+	}
+	if rel.Draft {
+		return fmt.Errorf("最新发布是草稿版本，已拒绝更新")
+	}
+	if rel.Prerelease {
+		return fmt.Errorf("最新发布是预发布版本，已拒绝更新")
+	}
+	return nil
+}
+
 // fetchLatestRelease reads the release the updater would install. Unlike
 // fetchLatestVersion this needs the asset list, so it asks the API directly
 // rather than the cached version file.
 func fetchLatestRelease(ctx context.Context) (*releaseInfo, error) {
+	return fetchReleaseFromURL(ctx, ghReleaseURL)
+}
+
+// fetchReleaseFromURL is split out from fetchLatestRelease so tests can point
+// it at a local server instead of the real GitHub API.
+func fetchReleaseFromURL(ctx context.Context, apiURL string) (*releaseInfo, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, ghReleaseURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -98,8 +148,8 @@ func fetchLatestRelease(ctx context.Context) (*releaseInfo, error) {
 	if err := json.NewDecoder(resp.Body).Decode(&rel); err != nil {
 		return nil, err
 	}
-	if rel.Tag == "" {
-		return nil, fmt.Errorf("发布页没有返回版本号")
+	if err := validateRelease(&rel); err != nil {
+		return nil, err
 	}
 	return &rel, nil
 }
@@ -139,6 +189,11 @@ func downloadUpdate(ctx context.Context, rel *releaseInfo, logf func(string)) (s
 	if strings.TrimSpace(asset.Digest) == "" {
 		return "", fmt.Errorf("该版本的更新包没有 SHA-256 校验值，已拒绝安装")
 	}
+	// The download URL comes from the API response; refuse it before issuing a
+	// single byte if it is not HTTPS from a GitHub host.
+	if err := updateAssetURLTrusted(asset.URL); err != nil {
+		return "", err
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		return "", err
@@ -158,6 +213,24 @@ func downloadUpdate(ctx context.Context, rel *releaseInfo, logf func(string)) (s
 	}
 	if err := verifyUpdateDigestHex(gotDigest, asset.Digest); err != nil {
 		return "", err
+	}
+	// Cross-check against two independent sources: the SHA256SUMS manifest
+	// published as a separate asset (fetched from a different host than the API
+	// response), and the size GitHub declared. A tampered answer would have to
+	// rewrite the inline digest, the manifest and the declared size together.
+	manifest, err := fetchSha256SumsManifest(ctx, rel)
+	if err != nil {
+		return "", err
+	}
+	want, ok := manifest[asset.Name]
+	if !ok {
+		return "", fmt.Errorf("SHA256SUMS 清单里没有 %s，已拒绝安装", asset.Name)
+	}
+	if !strings.EqualFold(want, gotDigest) {
+		return "", fmt.Errorf("SHA256SUMS 清单与下载内容不一致，已拒绝安装")
+	}
+	if asset.Size > 0 && size != asset.Size {
+		return "", fmt.Errorf("更新包大小与发布声明不一致（声明 %d，实际 %d）", asset.Size, size)
 	}
 	logf(fmt.Sprintf("下载完成（%.1f MB），校验通过", float64(size)/(1<<20)))
 
@@ -227,6 +300,92 @@ func fetchUpdateZipToFile(ctx context.Context, url, dst string) (int64, string, 
 		return 0, "", fmt.Errorf("更新包为空")
 	}
 	return n, hex.EncodeToString(hasher.Sum(nil)), nil
+}
+
+// sha256SumsMax bounds the manifest download; SHA256SUMS.txt is a small text
+// file, so anything past this is a broken or tampered mirror.
+const sha256SumsMax = 1 << 20
+
+// findSha256SumsAsset locates the published SHA256SUMS manifest in a release.
+func findSha256SumsAsset(rel *releaseInfo) (releaseAsset, bool) {
+	for _, a := range rel.Assets {
+		switch strings.ToLower(a.Name) {
+		case "sha256sums.txt", "sha256sums":
+			return a, true
+		}
+	}
+	return releaseAsset{}, false
+}
+
+// fetchSha256SumsManifest downloads and parses the release's SHA256SUMS file,
+// returning a map of filename -> lowercase hex SHA-256. The manifest is a
+// separate asset served from objects.githubusercontent.com, so cross-checking
+// it with the API's inline digest catches a tampered API response that rewrote
+// only one of the two.
+func fetchSha256SumsManifest(ctx context.Context, rel *releaseInfo) (map[string]string, error) {
+	asset, ok := findSha256SumsAsset(rel)
+	if !ok {
+		return nil, fmt.Errorf("发布缺少 SHA256SUMS 清单，已拒绝安装")
+	}
+	if err := updateAssetURLTrusted(asset.URL); err != nil {
+		return nil, err
+	}
+	data, err := fetchReleaseText(ctx, asset.URL, sha256SumsMax)
+	if err != nil {
+		return nil, err
+	}
+	return parseSha256Sums(data), nil
+}
+
+// fetchReleaseText downloads a small release text asset with a size cap.
+func fetchReleaseText(ctx context.Context, rawURL string, max int64) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", appName+"/"+resolveVersion())
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("下载 SHA256SUMS 失败：HTTP %d", resp.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, max+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > max {
+		return nil, fmt.Errorf("SHA256SUMS 超过 %d 字节", max)
+	}
+	return data, nil
+}
+
+// parseSha256Sums parses sha256sum output: "<hex>  <filename>" lines. Blank
+// lines and '#' comments are ignored; a leading '*' (binary mode) on the
+// filename is stripped. Only lines with a 64-hex-digit hash are kept.
+func parseSha256Sums(data []byte) map[string]string {
+	out := make(map[string]string)
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			continue
+		}
+		hash := strings.ToLower(fields[0])
+		if len(hash) != 64 {
+			continue
+		}
+		name := strings.TrimPrefix(strings.Join(fields[1:], " "), "*")
+		out[name] = hash
+	}
+	return out
 }
 
 // extractExeToFile pulls xehn.exe out of the release archive into dst, wherever

@@ -37,3 +37,60 @@ func TestFetchSubscriptionBadURLDoesNotLeakToken(t *testing.T) {
 		t.Fatalf("error leaks subscription token: %v", err)
 	}
 }
+
+func TestScrubForLogRedactsCredentials(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		leak string // substring that must NOT survive
+		keep string // substring that MUST survive for debugging
+	}{
+		{
+			name: "url query token",
+			in:   `core: GET https://sub.example.com/api/v1/client/subscribe?token=SECRET123&flag=clash 200 OK`,
+			leak: "SECRET123",
+			keep: "sub.example.com/api/v1/client/subscribe",
+		},
+		{
+			name: "bare password fragment",
+			in:   `auth: failed password=hunter2 for user admin`,
+			leak: "hunter2",
+			keep: "auth: failed",
+		},
+		{
+			name: "userinfo in url",
+			in:   `proxy dial https://user:passw0rd@10.0.0.1:8443 timed out`,
+			leak: "passw0rd",
+			keep: "10.0.0.1:8443",
+		},
+		{
+			name: "plain text untouched",
+			in:   "connect: handshake ok, latency 42ms",
+			leak: "",
+			keep: "latency 42ms",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := scrubForLog(c.in)
+			if c.leak != "" && strings.Contains(got, c.leak) {
+				t.Fatalf("scrubForLog leaked %q: %s", c.leak, got)
+			}
+			if !strings.Contains(got, c.keep) {
+				t.Fatalf("scrubForLog dropped debugging context %q: %s", c.keep, got)
+			}
+		})
+	}
+}
+
+func TestScrubForLogIsIdempotent(t *testing.T) {
+	in := `Get "https://sub.example.com/sub?token=SECRET123": i/o timeout`
+	once := scrubForLog(in)
+	twice := scrubForLog(once)
+	if once != twice {
+		t.Fatalf("scrubForLog not idempotent:\n once=%s\ntwice=%s", once, twice)
+	}
+	if strings.Contains(twice, "SECRET123") {
+		t.Fatalf("token leaked after double scrub: %s", twice)
+	}
+}

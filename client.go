@@ -116,7 +116,7 @@ func writeAccountFile(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(path, data, 0o600)
+	return writeSecretFile(path, data, 0o600)
 }
 
 // mirrorAccount refreshes the version-independent copy. Best effort: a failed
@@ -126,7 +126,7 @@ func mirrorAccount(path string) {
 	if dst == "" || samePath(dst, path) {
 		return
 	}
-	data, err := os.ReadFile(path)
+	data, err := readSecretFile(path)
 	if err != nil || len(data) == 0 {
 		return
 	}
@@ -197,7 +197,7 @@ func adoptAccount(path string) string {
 		if src == "" || samePath(src, path) {
 			continue
 		}
-		data, err := os.ReadFile(src)
+		data, err := readSecretFile(src)
 		if err != nil || len(data) == 0 {
 			continue
 		}
@@ -310,6 +310,21 @@ func geoProxyAddr() string {
 		return ""
 	}
 	return "127.0.0.1:" + strconv.Itoa(st.MixedPort)
+}
+
+// subProxyAddr returns the live session's mixed port as "127.0.0.1:PORT" and
+// true when any session is connected. A subscription fetch rides it so the URL
+// (which carries the provider token) never leaves over the physical network.
+// This is fail-closed: with a tunnel up the request is proxied, and if the
+// loopback port is not reachable the fetch errors instead of silently falling
+// back to a direct dial. false means no tunnel is expected, so the fetch stays
+// direct.
+func subProxyAddr() (string, bool) {
+	st, err := loadState()
+	if err != nil || !st.Connected || st.MixedPort == 0 {
+		return "", false
+	}
+	return "127.0.0.1:" + strconv.Itoa(st.MixedPort), true
 }
 
 // geoNeedConnectionHint is the one instruction that helps when every download
@@ -1033,7 +1048,7 @@ func writeDNSAndTun(b *strings.Builder, opts options, egress string) {
 		if v := strings.ToLower(strings.TrimSpace(os.Getenv("WARP_TUN_STACK"))); v == "system" || v == "mixed" {
 			tunStack = v
 		}
-		fmt.Fprintf(b, "tun:\n  enable: true\n  stack: %s\n  mtu: %d\n  auto-route: true\n  auto-detect-interface: true\n  inet4-address: [%s]\n  inet6-address: [%s]\n", tunStack, tunMTU, tunPrefixIPv4, tunPrefixIPv6)
+		fmt.Fprintf(b, "tun:\n  enable: true\n  stack: %s\n  mtu: %d\n  auto-route: true\n  strict-route: true\n  auto-detect-interface: true\n  inet4-address: [%s]\n  inet6-address: [%s]\n", tunStack, tunMTU, tunPrefixIPv4, tunPrefixIPv6)
 		if opts.tunDevice != "" {
 			// Stable name, so sessions reuse one wintun device instead of
 			// creating a new one per connect. sing-tun turns this into the

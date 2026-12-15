@@ -1057,6 +1057,14 @@ func (u *natUI) parseAndApplyAsync(content string, src SubSource) {
 // vanishing on a transient network error. The fetch runs through the live
 // subscription tunnel when there is one (FetchSubscription reads state.json).
 func (u *natUI) refreshSubscriptions() {
+	// Fail-closed: while a connect/disconnect is in flight the mixed port may be
+	// momentarily down. A refresh must not fall back to the physical network and
+	// leak the subscription URL (which carries the provider token), so refuse
+	// instead of letting FetchSubscription dial direct during the transition.
+	if u.m.connecting || u.m.working {
+		u.addLog(tr("连接状态切换中，请稍后再刷新订阅"), false)
+		return
+	}
 	if !u.subRefreshBusy.CompareAndSwap(false, true) {
 		u.addLog(tr("订阅刷新正在进行中"), false)
 		return

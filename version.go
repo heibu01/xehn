@@ -177,9 +177,16 @@ func fetchLatestVersion(ctx context.Context) (version string, answered bool) {
 		return "", false
 	}
 	var r struct {
-		Tag string `json:"tag_name"`
+		Tag        string `json:"tag_name"`
+		Draft      bool   `json:"draft"`
+		Prerelease bool   `json:"prerelease"`
 	}
 	if json.NewDecoder(resp.Body).Decode(&r) != nil {
+		return "", true
+	}
+	// Reject drafts and prereleases: the update card must only advertise a
+	// stable release, even if the endpoint starts returning them.
+	if r.Draft || r.Prerelease {
 		return "", true
 	}
 	return strings.TrimPrefix(r.Tag, "v"), true

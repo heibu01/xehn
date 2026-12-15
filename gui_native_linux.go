@@ -319,7 +319,7 @@ func (g *linuxGUI) idle(f func()) {
 }
 
 func (g *linuxGUI) log(format string, args ...any) {
-	txt := fmt.Sprintf(format, args...)
+	txt := scrubForLog(fmt.Sprintf(format, args...))
 	g.mu.Lock()
 	g.logs = append(g.logs, lgLogLine{at: time.Now(), txt: txt, bad: false})
 	if len(g.logs) > lgLogCap {
@@ -330,7 +330,7 @@ func (g *linuxGUI) log(format string, args ...any) {
 }
 
 func (g *linuxGUI) logErr(format string, args ...any) {
-	txt := fmt.Sprintf(format, args...)
+	txt := scrubForLog(fmt.Sprintf(format, args...))
 	g.mu.Lock()
 	g.logs = append(g.logs, lgLogLine{at: time.Now(), txt: txt, bad: true})
 	if len(g.logs) > lgLogCap {

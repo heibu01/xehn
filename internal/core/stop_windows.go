@@ -17,6 +17,13 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// gracefulStop is a no-op on Windows. The disconnect path stops the core with
+// TerminateProcess, and the strict-route WFP filters mihomo installs are
+// non-persistent, so the Base Filtering Engine reclaims them automatically
+// when the core process exits — the kill-switch block is released on teardown
+// without a graceful-signal dance.
+func gracefulStop(*exec.Cmd) {}
+
 // hideConsole keeps the child core out of sight: a console-subprocess child of
 // a windowsgui process would otherwise pop up its own black console window.
 func hideConsole(cmd *exec.Cmd) {

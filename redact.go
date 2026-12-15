@@ -44,3 +44,11 @@ func scrubURLs(msg string) string {
 		return redactURL(trimmed) + m[len(trimmed):]
 	})
 }
+
+// scrubForLog is the single chokepoint every GUI log line passes through before
+// it is stored or shown, so a subscription token (or any URL credential, or a
+// bare token= fragment the core HTTP log might carry) can never end up in the
+// log panel users copy into bug reports. It is idempotent: callers that already
+// scrubbed a message (e.g. subscription fetch errors) are a no-op the second
+// time.
+func scrubForLog(text string) string { return scrubURLs(text) }

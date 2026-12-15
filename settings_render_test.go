@@ -389,6 +389,7 @@ func TestRenderSubscriptionTunDNS(t *testing.T) {
 				"listen: 127.0.0.1:1053",
 				"tun:\n  enable: true",
 				"auto-route: true",
+				"strict-route: true",
 				"dns-hijack:\n    - any:53",
 			},
 		},
@@ -396,7 +397,7 @@ func TestRenderSubscriptionTunDNS(t *testing.T) {
 			name:    "system proxy capture",
 			mutate:  func(o *options) {},
 			want:    []string{"dns:\n  enable: true", "respect-rules: true", "nameserver:"},
-			notWant: []string{"tun:\n", "dns-hijack", "listen: 127.0.0.1:1053"},
+			notWant: []string{"tun:\n", "dns-hijack", "listen: 127.0.0.1:1053", "strict-route"},
 		},
 		{
 			name: "direct mode drops hardening",

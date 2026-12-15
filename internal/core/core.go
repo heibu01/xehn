@@ -183,6 +183,15 @@ func (c *Core) Start() error {
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(ctx, c.cfg.BinaryPath, "-d", c.cfg.WorkDir)
 	cmd.Dir = c.cfg.WorkDir
+	// On Unix the default CommandContext cancel is SIGKILL, which lets a
+	// hard-killed core leave its strict-route iptables/pf rules behind and
+	// lock the host out of the network. Ask politely first: mihomo catches
+	// SIGTERM, closes the TUN and removes the firewall rules itself; only if
+	// it ignores the signal for WaitDelay does Go escalate to SIGKILL.
+	// (Windows keeps the no-op here: TerminateProcess is what the disconnect
+	// path uses, and non-persistent WFP filters are reclaimed by BFE when the
+	// process exits, so the kill-switch block is released on teardown.)
+	gracefulStop(cmd)
 	// Keep TUN IPv6 enabled whenever the rendered config sets ipv6: true, even
 	// if the physical host interface currently lacks a global IPv6 address.
 	cmd.Env = append(os.Environ(), "SKIP_SYSTEM_IPV6_CHECK=1")

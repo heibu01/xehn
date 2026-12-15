@@ -90,13 +90,62 @@ func geoSourceURL(label, asset string) string {
 // port and succeeds, so this is a routing problem, not a broken publisher.
 var ErrGeoNoRoute = errors.New("规则数据下载失败：所有下载源都不可达")
 
+// geoMaxAssetSize bounds a single download. The published databases are a few
+// MB each; anything past this cap is a broken or tampered mirror and is
+// rejected before it is renamed into place (fail-closed), instead of being
+// streamed into the working dir only to fail the parse check later.
+const geoMaxAssetSize = 64 << 20
+
 // geoAssets are the files mihomo needs, in download order.
 var geoAssets = []struct {
 	Name string
 	Min  int64
+	Max  int64
 }{
-	{"geosite.dat", 512 * 1024},
-	{"geoip.metadb", 512 * 1024},
+	{"geosite.dat", 512 * 1024, geoMaxAssetSize},
+	{"geoip.metadb", 512 * 1024, geoMaxAssetSize},
+}
+
+// geoAllowedHosts is every host a geo download may target or be redirected to.
+// It is built from the configured mirrors plus the GitHub hosts the canonical
+// release URL redirects to. A mirror that 3xx-jumps anywhere else is treated
+// as untrusted and the download is aborted rather than followed.
+var geoAllowedHosts = func() map[string]bool {
+	m := make(map[string]bool)
+	for _, s := range geoDataSources {
+		if u, err := url.Parse(s.URL("geosite.dat")); err == nil && u.Host != "" {
+			m[strings.ToLower(u.Hostname())] = true
+		}
+	}
+	for _, h := range []string{
+		"github.com",
+		"objects.githubusercontent.com",
+		"codeload.github.com",
+	} {
+		m[h] = true
+	}
+	return m
+}()
+
+// geoCheckRedirect refuses to follow a geo download redirect to a non-HTTPS
+// scheme or to a host outside geoAllowedHosts. The initial request is always
+// issued from a configured mirror (so it is never checked here); only a 3xx
+// target is gated.
+func geoCheckRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("geo 下载重定向过多")
+	}
+	if req.URL == nil {
+		return errors.New("geo 下载重定向目标为空")
+	}
+	if req.URL.Scheme != "https" {
+		return fmt.Errorf("geo 下载重定向到非 HTTPS 地址: %s", req.URL.Redacted())
+	}
+	host := strings.ToLower(req.URL.Hostname())
+	if !geoAllowedHosts[host] {
+		return fmt.Errorf("geo 下载重定向到未授权主机: %s", req.URL.Hostname())
+	}
+	return nil
 }
 
 // geoProbeConfig exercises every category the bypass preset needs. Running the
@@ -242,7 +291,11 @@ func GeoHTTPClient(proxyAddr string) *http.Client {
 			tr.Proxy = http.ProxyURL(u)
 		}
 	}
-	return &http.Client{Transport: tr, Timeout: 5 * time.Minute}
+	return &http.Client{
+		Transport:     tr,
+		CheckRedirect: geoCheckRedirect,
+		Timeout:       5 * time.Minute,
+	}
 }
 
 // DownloadGeoData fetches the databases into dir. A present-but-corrupt set is
@@ -343,7 +396,7 @@ func downloadGeoAssetsFrom(ctx context.Context, client *http.Client, dir, prefer
 		for _, a := range geoAssets {
 			dst := filepath.Join(dir, a.Name)
 			logf(fmt.Sprintf("下载 %s（%s）…", a.Name, src.Label))
-			n, err := fetchToFile(ctx, client, src.URL(a.Name), dst, a.Min, digests[a.Name])
+			n, err := fetchToFile(ctx, client, src.URL(a.Name), dst, a.Min, a.Max, digests[a.Name])
 			if err != nil {
 				lastErr = fmt.Errorf("%s 经 %s: %w", a.Name, src.Label, err)
 				ok = false
@@ -374,8 +427,11 @@ func downloadGeoAssetsFrom(ctx context.Context, client *http.Client, dir, prefer
 
 // fetchToFile streams url into dst through a .part file, so an interrupted
 // download never leaves a half-written database where mihomo would read it.
-// want, when non-empty, is the expected lowercase hex SHA-256.
-func fetchToFile(ctx context.Context, client *http.Client, url, dst string, min int64, want string) (int64, error) {
+// want, when non-empty, is the expected lowercase hex SHA-256. max bounds the
+// body; a response past max is rejected (fail-closed) instead of streamed to
+// disk. A max <= 0 disables the cap (used only by callers with their own
+// bound).
+func fetchToFile(ctx context.Context, client *http.Client, url, dst string, min, max int64, want string) (int64, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return 0, err
@@ -389,6 +445,10 @@ func fetchToFile(ctx context.Context, client *http.Client, url, dst string, min 
 	if resp.StatusCode != http.StatusOK {
 		return 0, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
+	// Fail fast on a declared oversize body before streaming anything to disk.
+	if max > 0 && resp.ContentLength > max {
+		return 0, fmt.Errorf("下载超出体积上限（声明 %d 字节，上限 %d 字节）", resp.ContentLength, max)
+	}
 
 	tmp := dst + ".part"
 	f, err := os.Create(tmp)
@@ -396,7 +456,13 @@ func fetchToFile(ctx context.Context, client *http.Client, url, dst string, min 
 		return 0, err
 	}
 	hasher := sha256.New()
-	n, copyErr := io.Copy(io.MultiWriter(f, hasher), resp.Body)
+	body := io.Reader(resp.Body)
+	if max > 0 {
+		// +1 so a body exactly one byte over the cap is observable as n > max
+		// rather than silently truncated at the limit.
+		body = io.LimitReader(resp.Body, max+1)
+	}
+	n, copyErr := io.Copy(io.MultiWriter(f, hasher), body)
 	closeErr := f.Close()
 	if copyErr != nil {
 		os.Remove(tmp)
@@ -412,6 +478,12 @@ func fetchToFile(ctx context.Context, client *http.Client, url, dst string, min 
 	if n < min {
 		os.Remove(tmp)
 		return n, fmt.Errorf("下载内容异常（只有 %d 字节）", n)
+	}
+	// The mirror streamed more than the cap (no Content-Length, or it lied).
+	// Reject rather than install an unbounded payload.
+	if max > 0 && n > max {
+		os.Remove(tmp)
+		return n, fmt.Errorf("下载超出体积上限（实际 %d 字节，上限 %d 字节）", n, max)
 	}
 	// The floor alone is not integrity. A TCP connection that dies mid-body can
 	// still end io.Copy with a nil error (half-close), and geoip.metadb is ~8 MB

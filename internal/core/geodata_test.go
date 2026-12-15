@@ -72,7 +72,7 @@ func TestGeoPrimarySourceServesBothAssets(t *testing.T) {
 	client := GeoHTTPClient("")
 	for _, a := range geoAssets {
 		dst := filepath.Join(dir, a.Name)
-		n, err := fetchToFile(ctx, client, geoDataSources[0].URL(a.Name), dst, a.Min, "")
+		n, err := fetchToFile(ctx, client, geoDataSources[0].URL(a.Name), dst, a.Min, a.Max, "")
 		if err != nil {
 			t.Fatalf("%s from %s: %v", a.Name, geoDataSources[0].Label, err)
 		}
@@ -95,12 +95,12 @@ func TestFetchToFileVerifiesDigest(t *testing.T) {
 	sum := sha256.Sum256(body)
 	good := hex.EncodeToString(sum[:])
 	dst := filepath.Join(t.TempDir(), "geosite.dat")
-	if _, err := fetchToFile(context.Background(), srv.Client(), srv.URL, dst, 512, good); err != nil {
+	if _, err := fetchToFile(context.Background(), srv.Client(), srv.URL, dst, 512, 1<<20, good); err != nil {
 		t.Fatalf("matching digest rejected: %v", err)
 	}
 
 	badDst := filepath.Join(t.TempDir(), "geoip.metadb")
-	if _, err := fetchToFile(context.Background(), srv.Client(), srv.URL, badDst, 512, strings.Repeat("0", 64)); err == nil {
+	if _, err := fetchToFile(context.Background(), srv.Client(), srv.URL, badDst, 512, 1<<20, strings.Repeat("0", 64)); err == nil {
 		t.Fatal("digest mismatch was accepted")
 	}
 	if _, err := os.Stat(badDst); err == nil {
@@ -116,5 +116,76 @@ func TestParseSHA256Sum(t *testing.T) {
 	}
 	if _, err := parseSHA256Sum("not-a-hash"); err == nil {
 		t.Fatal("a malformed sidecar was accepted")
+	}
+}
+
+// A body past the per-asset cap must be rejected and must never be renamed into
+// place. Without the cap a tampered mirror could stream an unbounded payload
+// that only fails (or worse, silently misroutes) at the later parse step.
+func TestFetchToFileRejectsOversize(t *testing.T) {
+	body := bytes.Repeat([]byte("z"), 16)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(body)
+	}))
+	defer srv.Close()
+
+	dst := filepath.Join(t.TempDir(), "geosite.dat")
+	if _, err := fetchToFile(context.Background(), srv.Client(), srv.URL, dst, 4, 8, ""); err == nil {
+		t.Fatal("an oversize download was accepted")
+	}
+	if _, err := os.Stat(dst); err == nil {
+		t.Fatal("an oversize download was left on disk")
+	}
+}
+
+// A body that matches the cap is accepted; one byte over is not.
+func TestFetchToFileRespectsCapBoundary(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		size int64
+		want bool
+	}{
+		{"at cap", 8, true},
+		{"one over", 9, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write(bytes.Repeat([]byte("x"), int(tc.size)))
+			}))
+			defer srv.Close()
+			dst := filepath.Join(t.TempDir(), "geosite.dat")
+			_, err := fetchToFile(context.Background(), srv.Client(), srv.URL, dst, 4, 8, "")
+			if tc.want && err != nil {
+				t.Fatalf("in-cap download rejected: %v", err)
+			}
+			if !tc.want && err == nil {
+				t.Fatal("over-cap download accepted")
+			}
+		})
+	}
+}
+
+// geoCheckRedirect is the fail-closed gate on redirect targets: only HTTPS
+// hosts in the allowlist may be followed.
+func TestGeoCheckRedirect(t *testing.T) {
+	for _, host := range []string{"cdn.jsdelivr.net", "github.com", "objects.githubusercontent.com"} {
+		req, _ := http.NewRequest(http.MethodGet, "https://"+host+"/x", nil)
+		if err := geoCheckRedirect(req, nil); err != nil {
+			t.Fatalf("allowed host %s rejected: %v", host, err)
+		}
+	}
+	for _, target := range []string{
+		"https://evil.example.com/x",
+		"http://cdn.jsdelivr.net/x", // scheme downgrade
+	} {
+		req, _ := http.NewRequest(http.MethodGet, target, nil)
+		if err := geoCheckRedirect(req, nil); err == nil {
+			t.Fatalf("disallowed redirect target %s was followed", target)
+		}
+	}
+	via := make([]*http.Request, 10)
+	req, _ := http.NewRequest(http.MethodGet, "https://cdn.jsdelivr.net/x", nil)
+	if err := geoCheckRedirect(req, via); err == nil {
+		t.Fatal("redirect loop was not bounded")
 	}
 }

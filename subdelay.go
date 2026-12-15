@@ -25,8 +25,11 @@ import (
 const (
 	// gstatic's generate_204 is what every Clash client tests against, so the
 	// number here is comparable with the one Mihomo Party shows.
-	subDelayTestURL  = "https://www.gstatic.com/generate_204"
-	subDelayWorkers  = 16
+	subDelayTestURL = "https://www.gstatic.com/generate_204"
+	// subDelayWorkers caps the per-node fallback probes (the primary path is a
+	// single group call the core schedules itself). Four at a time keeps a big
+	// list from hammering every node at once the way an unbounded fan-out would.
+	subDelayWorkers  = 4
 	subDelayCoreWait = 20 * time.Second
 	// subDelayTimeoutMS is the per-proxy ceiling the core applies. Clash
 	// clients use 5000ms; keeping the same value is what makes the numbers

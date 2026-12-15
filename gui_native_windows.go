@@ -2070,6 +2070,9 @@ const (
 )
 
 func (u *natUI) appendLog(text string, lv int, core, stage bool) {
+	// Scrub before storing: every line in the panel (client and core) passes
+	// through here, so a token can never be captured for a bug report.
+	text = scrubForLog(text)
 	u.m.logs = append(u.m.logs, natLog{at: time.Now(), text: text, lv: lv, core: core, stage: stage})
 	if len(u.m.logs) > maxLogLines {
 		u.trimLogs()
