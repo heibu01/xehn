@@ -61,6 +61,18 @@ var vpnGatePoolURLs = []string{
 	"https://ghproxy.net/https://raw.githubusercontent.com/heibu01/xehn/pool/nodes.json",
 	"https://cdn.jsdelivr.net/gh/heibu01/xehn@pool/nodes.json",
 	"https://raw.githubusercontent.com/heibu01/xehn/pool/nodes.json",
+	// The upstream fork's own snapshots, as a backstop behind ours.
+	//
+	// Our vpnpool workflow is scheduled every 20 minutes but the schedule event
+	// is never delivered on a fork: 0 scheduled runs in the whole history while
+	// push- and dispatch-triggered runs work, and the Actions page offers no
+	// "enable" toggle. A snapshot older than vpnGateCloudMaxAge is rejected
+	// outright, so a dead aggregator does not serve stale relays — it just makes
+	// this route fail and sends every client to the live API instead. Upstream
+	// refreshes pool daily, which keeps this route alive without depending on
+	// the cron.
+	"https://cdn.jsdelivr.net/gh/hezhanleiok/xehn@pool/nodes.json",
+	"https://raw.githubusercontent.com/hezhanleiok/xehn/pool/nodes.json",
 }
 
 // vpnGateRoute is one way to obtain the node list. Fetch returns nodes rather
