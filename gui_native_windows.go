@@ -1679,13 +1679,12 @@ func (u *natUI) fetchVPNGatePool() ([]vpnGateNode, string, error) {
 	//
 	// The old chain was direct → proxy → subscription/WARP, and on a blocked
 	// network the first hop can only time out: its full 6s budget was spent
-	// before the route that works was even started. Now the cloud pool (a CDN
-	// file that needs no tunnel), the direct API and — when a session is up —
-	// the running core's mixed port all start at once. The first answer paints
-	// the list, anything else landing inside the grace window is merged in, and
-	// the union is strictly more relays than any one of them sees.
+	// before the route that works was even started. Now the direct API and —
+	// when a session is up — the running core's mixed port start at once. The
+	// first answer paints the list, anything else landing inside the grace
+	// window is merged in, and the union is strictly more relays than any one
+	// of them sees.
 	routes := []vpnGateRoute{
-		vpnGateCloudRoute(),
 		vpnGateCSVRoute("直连", fetchVPNGateDirect),
 	}
 	proxyPort := 0
