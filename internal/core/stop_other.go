@@ -26,6 +26,22 @@ func gracefulStop(cmd *exec.Cmd) {
 
 func spawnWatchdog(corePID int) {}
 
+// StartHiddenNoFeedback is the non-Windows counterpart of the Windows-only
+// launcher: there is no console flash to suppress here, so start the helper
+// detached and hand back its pid.
+func StartHiddenNoFeedback(exe string, args ...string) (int, error) {
+	if exe == "" {
+		return 0, errors.New("core: empty executable path")
+	}
+	cmd := exec.Command(exe, args...)
+	if err := cmd.Start(); err != nil {
+		return 0, err
+	}
+	pid := cmd.Process.Pid
+	_ = cmd.Process.Release()
+	return pid, nil
+}
+
 // WaitClientOrCore is only implemented on Windows: nowhere else is a
 // watchdog ever spawned (spawnWatchdog is a no-op), so the answer never
 // matters.
