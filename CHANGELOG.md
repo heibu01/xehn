@@ -5,6 +5,24 @@
 
 ---
 
+## 0.2.117
+
+安全加固，与桌面端 v1.2.8 的 fail-closed 方向一致：
+
+- **订阅地址强制 HTTPS**：`subout.RequireHTTPS` 在两条拉取路径（`subout.Fetch`、
+  `warpbackend.fetchSubscription`）入口拒绝 `http://` 订阅。此前导入
+  `http://…?token=…` 时，整条地址连同 token 明文过网，同一 Wi-Fi 下可被抓包。
+  内置的按国家分片源本来硬编码 https，不受影响；已存的 http 订阅会明确报错
+  提示改用 https，不会静默改成直连。
+- **日志脱敏**：新增 `subout.ScrubURLs`（保留 scheme/host/path，丢弃 userinfo、
+  query、fragment，再兜一遍裸 `token=`/`password=` 片段）。接在 `session.logf`
+  这唯一日志出口上，`VpnLog` 落盘、logcat 镜像、崩溃现场、「分享日志」导出全部
+  覆盖；回给界面的 JSON `error` 字段统一走 `errText`，同样脱敏。订阅拉取失败时
+  Go 的 http 错误原来会把整条订阅 URL（含 `?token=`）带进日志和界面。
+- versionCode 119 → 120。
+
+---
+
 ## 0.2.116
 
 - 与桌面端 v1.2.6 统一发布，仅重新打包，相对 0.2.115 **无功能性改动**。

@@ -5,6 +5,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/xhwarp/android-engine/subout"
 )
 
 // Session states, as strings so gomobile can hand them straight to Kotlin and
@@ -276,7 +278,10 @@ func (s *session) setSink(sink LogSink) {
 // logf records one line and forwards it. It never blocks the caller on the
 // sink: a slow Kotlin callback must not stall tunnel setup.
 func (s *session) logf(format string, args ...any) {
-	line := fmt.Sprintf(format, args...)
+	// 唯一的日志出口：订阅 URL 的 token、核心 HTTP 日志里的 `?token=…` 都在这一层
+	// 洗掉。VpnLog.kt 会把这些行落盘、镜像到 logcat，还支持「分享日志」导出，
+	// 脱敏放在出口就不用逐个调用点去追。
+	line := subout.ScrubURLs(fmt.Sprintf(format, args...))
 	s.mu.Lock()
 	s.log = append(s.log, line)
 	if n := len(s.log); n > logRingMax {

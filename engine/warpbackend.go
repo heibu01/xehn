@@ -3048,6 +3048,10 @@ func pickLoopbackPorts(n int) []int {
 // VPN 建立之前调用，此刻直连是安全的，也与电脑版行为一致）。GitHub 的
 // /raw/main/ 地址偶尔 404，raw.githubusercontent.com 同一份文件的直链自动回退。
 func fetchSubscription(ctx context.Context, subURL string, report func(string)) ([]byte, error) {
+	// 明文 http 会把 `?token=…` 原样过网，这里直接拒绝（内置分片源本来就是 https）。
+	if err := subout.RequireHTTPS(subURL); err != nil {
+		return nil, err
+	}
 	urls := []string{subURL}
 	if strings.Contains(subURL, "github.com/") && strings.Contains(subURL, "/raw/") {
 		alt := strings.Replace(subURL, "github.com/", "raw.githubusercontent.com/", 1)
@@ -3091,7 +3095,7 @@ func fetchSubscription(ctx context.Context, subURL string, report func(string)) 
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
-			report(fmt.Sprintf("拉取订阅失败（第 %d/3 次）：%v，1 秒后重试…", i+1, lastErr))
+			report(fmt.Sprintf("拉取订阅失败（第 %d/3 次）：%s，1 秒后重试…", i+1, subout.ScrubURLs(lastErr.Error())))
 			time.Sleep(time.Second)
 		}
 		if len(urls) > 1 {

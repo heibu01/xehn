@@ -48,6 +48,16 @@ import (
 // any non-ASCII byte into "unmappable character" and fails the whole bind.
 const Version = "0.2.0-android-p1"
 
+// errText 是「错误文本回 UI」的统一出口。Go 的 http 错误会把整条请求 URL 拼进
+// 正文，而订阅 URL 的 query 就是 token；这条文本既显示在界面上，也会被
+// 「分享日志」导出，所以和日志一样要过脱敏。
+func errText(err error) string {
+	if err == nil {
+		return ""
+	}
+	return subout.ScrubURLs(err.Error())
+}
+
 // ErrNotWired is returned by the default backend: the UI and the state machine
 // are in place, the warpscout engine has not been moved in yet.
 var ErrNotWired = errors.New("引擎尚未接入：见 docs/porting-analysis.md 的 P1 步骤")
@@ -623,7 +633,7 @@ func (e *Engine) RefreshPsiphonRegions(subMode bool) string {
 	list, err := wb.RefreshPsiphonRegions(ctx, subMode, func(s string) { e.sess.logf("[psiphon] %s", s) })
 	payload := map[string]any{"ok": err == nil, "regions": list}
 	if err != nil {
-		payload["error"] = err.Error()
+		payload["error"] = errText(err)
 		e.sess.logf("[engine] 更新 Psiphon 地区列表失败：%v", err)
 	} else {
 		e.sess.logf("[engine] Psiphon 地区列表已更新：%d 个", len(list))
@@ -695,7 +705,7 @@ func (e *Engine) PrepareAccounts(proto string) string {
 	e.sess.logf("[engine] 连接前预注册账号（协议 %s）…", proto)
 	if err := wb.PrepareAccounts(ctx, proto, func(s string) { e.sess.logf("[acct] %s", s) }); err != nil {
 		e.sess.logf("[engine] 预注册失败：%v", err)
-		b, _ := json.Marshal(map[string]any{"ok": false, "error": err.Error()})
+		b, _ := json.Marshal(map[string]any{"ok": false, "error": errText(err)})
 		return string(b)
 	}
 	e.sess.logf("[engine] 账号就绪")
@@ -760,7 +770,7 @@ func (e *Engine) TestOpenVPNNodes(idsCSV string, subMode bool) string {
 			e.sess.logf("[engine] 测速已停止：%v", ctx.Err())
 			return `{"ok":false,"error":"测速已停止"}`
 		}
-		b, _ := json.Marshal(map[string]any{"ok": false, "error": err.Error()})
+		b, _ := json.Marshal(map[string]any{"ok": false, "error": errText(err)})
 		e.sess.logf("[engine] 握手测速失败：%v", err)
 		return string(b)
 	}
@@ -829,7 +839,7 @@ func (e *Engine) RefreshVPNGateNodes(subMode bool) string {
 			return "刷新已停止"
 		}
 		e.sess.logf("[engine] 刷新节点失败: %v", err)
-		return "刷新失败：" + err.Error()
+		return "刷新失败：" + errText(err)
 	}
 	return fmt.Sprintf("已刷新 %d 个节点", n)
 }
@@ -909,7 +919,7 @@ func (e *Engine) RefreshSubNodeCache(subURLs, iface string) string {
 	n, err := wb.RefreshSubNodeCache(ctx, subURLs, iface,
 		func(s string) { e.sess.logf("[subout] %s", s) })
 	if err != nil {
-		b, _ := json.Marshal(map[string]any{"ok": false, "error": err.Error()})
+		b, _ := json.Marshal(map[string]any{"ok": false, "error": errText(err)})
 		return string(b)
 	}
 	b, _ := json.Marshal(map[string]any{"ok": true, "count": n})
@@ -945,7 +955,7 @@ func (e *Engine) prepareSubNodesMode(subURLs string, fullList bool) string {
 		func(s string) { e.sess.logf("[subout] %s", s) })
 	if err != nil {
 		e.sess.logf("[subout] 订阅准备失败：%v", err)
-		b, _ := json.Marshal(map[string]any{"ok": false, "error": err.Error()})
+		b, _ := json.Marshal(map[string]any{"ok": false, "error": errText(err)})
 		return string(b)
 	}
 	b, _ := json.Marshal(map[string]any{"ok": true, "count": len(nodes), "summary": summary})
@@ -992,7 +1002,7 @@ func (e *Engine) StartSubMode(tunFD int, iface, selected, egress string) string 
 	err := wb.StartSubMode(ctx, tunFD, iface, selected, egress,
 		func(s string) { e.sess.logf("[subout] %s", s) })
 	if err != nil {
-		return "订阅模式失败：" + err.Error()
+		return "订阅模式失败：" + errText(err)
 	}
 	return "订阅模式已启动"
 }
@@ -1033,7 +1043,7 @@ func (e *Engine) TestSubNodeDelays(subSources, iface string) string {
 	res, err := wb.testSubNodeDelays(ctx, subSources, iface,
 		func(s string) { e.sess.logf("[subout] %s", s) })
 	if err != nil {
-		b, _ := json.Marshal(map[string]any{"ok": false, "error": err.Error()})
+		b, _ := json.Marshal(map[string]any{"ok": false, "error": errText(err)})
 		return string(b)
 	}
 	b, _ := json.Marshal(map[string]any{"ok": true, "nodes": res})
@@ -1272,7 +1282,7 @@ func (e *Engine) RefreshCNRoutes() string {
 		e.sess.logf("[engine] %s", s)
 	})
 	if err != nil {
-		return "刷新失败：" + err.Error()
+		return "刷新失败：" + errText(err)
 	}
 	return fmt.Sprintf("已更新 %d 条大陆网段", n)
 }
@@ -2128,7 +2138,7 @@ func (e *Engine) Connect(proto, endpoint string, psiphon, ipv6 bool, mtu int) (e
 				return
 			}
 			e.sess.logf("[engine] 连接失败: %v", err)
-			_ = e.sess.transition(StateError, func(s *Snapshot) { s.Message = err.Error() })
+			_ = e.sess.transition(StateError, func(s *Snapshot) { s.Message = errText(err) })
 			return
 		}
 
@@ -2214,7 +2224,7 @@ func (e *Engine) Disconnect() (err error) {
 	if backend != nil {
 		if err := backend.Close(); err != nil {
 			e.sess.logf("[engine] 关闭隧道失败: %v", err)
-			_ = e.sess.transition(StateError, func(s *Snapshot) { s.Message = err.Error() })
+			_ = e.sess.transition(StateError, func(s *Snapshot) { s.Message = errText(err) })
 			return err
 		}
 		e.sess.logf("%s", fdDiag("断开后"))

@@ -370,6 +370,9 @@ func CountryURL(cc string) string {
 
 // Fetch 拉一份订阅（走调用方给的 dialer —— 生产路径是经 WARP，避免 GitHub 被墙）。
 func Fetch(ctx context.Context, url string, do func(ctx context.Context, url string) ([]byte, error)) ([]byte, error) {
+	if err := RequireHTTPS(url); err != nil {
+		return nil, err
+	}
 	if do != nil {
 		return do(ctx, url)
 	}
@@ -382,7 +385,8 @@ func Fetch(ctx context.Context, url string, do func(ctx context.Context, url str
 	req.Header.Set("User-Agent", "xehn-sub/1")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return nil, err
+		// http 的错误把整条请求 URL 拼在正文里，而订阅 URL 的 query 就是 token。
+		return nil, fmt.Errorf("%s", ScrubURLs(err.Error()))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -397,13 +401,13 @@ func Fetch(ctx context.Context, url string, do func(ctx context.Context, url str
 
 // ParseClash 从订阅内容里取出节点。支持三种常见格式（按顺序尝试）：
 //
-//	1. Clash YAML（`proxies:`）；
-//	2. base64 包裹的 Clash YAML；
-//	3. URI 列表订阅（`vless://` / `vmess://` / `ss://` / `trojan://` /
-//	   `hysteria2://` / `tuic://` …，可能整体是 base64）—— 交给 mihomo 自带的
-//	   convert.ConvertsV2Ray，与 mihomo 客户端行为完全一致。
+//  1. Clash YAML（`proxies:`）；
+//  2. base64 包裹的 Clash YAML；
+//  3. URI 列表订阅（`vless://` / `vmess://` / `ss://` / `trojan://` /
+//     `hysteria2://` / `tuic://` …，可能整体是 base64）—— 交给 mihomo 自带的
+//     convert.ConvertsV2Ray，与 mihomo 客户端行为完全一致。
 //
-// 2026-11-21 真机根因：日志 `cannot unmarshal !!str \`dmxlc3M...\`` —— 用户导入的是
+// 2026-11-21 真机根因：日志 `cannot unmarshal !!str \`dmxlc3M...\“ —— 用户导入的是
 // base64 的 vless 链接列表，以前只按 Clash YAML 解析，于是「看不到节点信息」。
 func ParseClash(buf []byte) ([]map[string]any, string, error) {
 	return ParseSubscriptionWithSecret(buf, "")
