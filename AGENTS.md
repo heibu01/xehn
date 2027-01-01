@@ -10,8 +10,11 @@
 |---|---|---|
 | `main` | Windows GUI + Linux CLI/GTK3 桌面 | Go（`client.go`、`subscribe.go`、`internal/core/`…） |
 | `xehn-android` | 安卓 App | Kotlin + 独立 Go `engine/` 模块（gomobile 编 AAR） |
+| `rust` | 另一条产品线（xehnext 0.1.0） | 全新 Rust 重写：Slint 壳 + 私有 `xcore` 核 |
 
-两者代码**不共用**：`main` 的 `client.go` / `subscribe.go` / `redact.go` 等在安卓分支不存在，安卓的 `engine.go` / `subout/` / `warp/` 在 main 也不存在。
+`main` / `xehn-android` 两者代码**不共用**：`main` 的 `client.go` / `subscribe.go` / `redact.go` 等在安卓分支不存在，安卓的 `engine.go` / `subout/` / `warp/` 在 main 也不存在。
+
+`rust` 分支**不参与同步**：核心 `xcore` 是私有仓库（`hezhanleiok/xcore` 返回 404），公开仓库无法复现它发布的二进制；它也没有我们的 fail-closed 加固（无 `strict-route`、无凭据加密、无通用日志脱敏、更新只提示不校验）。只当设计参考读，不合并。
 
 **规则：查看上游时两个分支都要看，不能只比 `main`。** 逐笔评估后，有用的移植到我们仓库；**移植不得影响、覆盖、回退我们自己独立于上游的改动**。
 
@@ -57,12 +60,12 @@
 
 7. 收尾清理临时引用：`git update-ref -d refs/remotes/up-tmp/main` 等。
 
-## 已知待办：安卓侧（下次更新一起做）
+## 已知待办：安卓侧
 
-`xehn-android` 分支有两项已评估确认、约定随下次更新实施：
+两项已在 Android 0.2.117 实施，留档说明根因，避免以后被「简化」掉：
 
-1. **订阅 URL 强制 HTTPS**：`engine/subout/subscription.go` 的 `Fetch` 不校验 scheme，用户导入 `http://` 订阅时 `?token=` 会明文上网（内置源 `subBase` 已硬编码 https，可不受此限）。
-2. **日志脱敏**：`VpnLog.kt` 把每行日志写入 `filesDir/logs/vpn.log` 并镜像到 logcat（tag `XEHN`），支持「分享日志」导出；而 `OnLog` 与返回给 Kotlin 的 JSON `error` 字段均未脱敏 —— 订阅拉取失败时 Go 的 http 错误会把完整 URL（含 `?token=`）带进去。可参考 main 分支 `redact.go` 的做法：保留 scheme/host/path，丢弃 userinfo/query/fragment，再兜一遍裸 `token=`/`password=` 片段。
+1. **订阅 URL 强制 HTTPS**（已实施）：`engine/subout/redact.go` 的 `RequireHTTPS` 挂在两条拉取入口上 —— `subout/subscription.go` 的 `Fetch` 和 `engine/warpbackend.go` 的 `fetchSubscription`。此前不校验 scheme，导入 `http://…?token=…` 时整条地址连同 token 明文过网。内置分片源 `subBase` 本来就硬编码 https；**不要再给 http 开白名单**（用户已确认按 fail-closed 处理）。
+2. **日志脱敏**（已实施）：`subout.ScrubURLs` 接在 `engine/session.go` 的 `logf`（唯一日志出口，`VpnLog` 落盘 / logcat / 分享日志都经它）和 `engine/engine.go` 的 `errText`（回 UI 的 JSON `error` 字段）上。规则与 main 的 `redact.go` 一致：保留 scheme/host/path，丢弃 userinfo/query/fragment，再兜一遍裸 `token=`/`password=`。新增日志出口必须同样过一遍。
 
 ## 版本与发布
 
